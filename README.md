@@ -22,18 +22,16 @@ A fully open-source **offline** archive of a certain EOSed mobile theatre idol r
 
 ## Assets
 
-You need at least **?GB+ free** on your device. The more content you download, the more storage you will need.
+You need at least **8.1 GB+ free** on your device. The more content you download, the more storage you will need.
 
-You need **~?GB free** for FULL functionality of this app.
+You need **~21 GB+ free** for FULL functionality of this app.
 
 Base assets don't change between releases.
 
 ### Portioned Files
-A full install of ALL assets for this game is approximately *? GB*. To mitigate this, we split the assets into portions you download based on what feature you want to play.
+A full install of ALL assets for this game is approximately *21 GB*. To mitigate this, we split the assets into portions you download based on what feature you want to play.
 
 For file sizes and hashes, please refer to [HASHES.md](HASHES.md).
-
-*GridlessDreams is in development and is not ready.*
 
 Any mirrors are appreciated, please open an issue to have them added (must include ALL iOS and Android assets)
 
