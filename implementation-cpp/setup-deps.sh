@@ -46,7 +46,8 @@ if [ ! -f "external/miniz/miniz.h" ]; then
     rm miniz.zip
     cd ../..
 fi
-"$(command -v python3 || command -v python)" patch_miniz.py
+for py in python3 python; do "$py" -c "" 2>/dev/null && break; done
+"$py" patch_miniz.py
 
 if [ ! -d "external/lz4" ]; then
     echo "[*] Cloning lz4..."
