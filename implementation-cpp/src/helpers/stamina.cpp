@@ -43,7 +43,8 @@ long long restored_at(long long current, long long max_st, long long now) {
 }
 
 bool adjust_and_check_stamina(long long user_id, long long delta, long long player_rank,
-                              std::optional<long long> now, bool auto_max_clamp) {
+                              std::optional<long long> now, bool auto_max_clamp,
+                              bool allow_overflow) {
     long long now_val = now.has_value()
                           ? *now
                           : static_cast<long long>(
@@ -51,7 +52,7 @@ bool adjust_and_check_stamina(long long user_id, long long delta, long long play
                                     std::chrono::system_clock::now().time_since_epoch())
                                     .count());
     std::optional<db::json> row = db::fetchrow(db::user::adjust_user_stamina_atomic(
-        user_id, delta, max_stamina(player_rank), recovery_micros(), now_val, auto_max_clamp));
+        user_id, delta, max_stamina(player_rank), recovery_micros(), now_val, auto_max_clamp, allow_overflow));
     return row.has_value();
 }
 

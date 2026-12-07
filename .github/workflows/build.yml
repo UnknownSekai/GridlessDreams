@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,7 +82,7 @@ jobs:
           retention-days: 14
 
   ios:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       THEOS: /home/runner/theos
     steps:
@@ -102,7 +102,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/theos
-          key: theos-${{ runner.os }}-v1
+          key: theos-ubuntu-24.04-v1
 
       - name: Install Theos
         if: steps.theos-cache.outputs.cache-hit != 'true'

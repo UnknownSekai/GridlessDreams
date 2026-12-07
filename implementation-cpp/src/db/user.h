@@ -425,7 +425,7 @@ ExecutableQuery update_character_awakening(long long user_id, long long characte
 ExecutableQuery update_character_talent_stage(long long user_id, long long character_id, long long stage);
 ExecutableQuery update_character_sense_level(long long user_id, long long character_id, long long level, bool secondary = false);
 ExecutableQuery update_birth_date(long long user_id, std::optional<long long> birth_date);
-SelectQuery adjust_user_stamina_atomic(long long user_id, long long delta, long long max_stamina, long long interval_micros, long long now_micros, bool auto_max_clamp = false);
+SelectQuery adjust_user_stamina_atomic(long long user_id, long long delta, long long max_stamina, long long interval_micros, long long now_micros, bool auto_max_clamp = false, bool allow_overflow = false);
 std::vector<std::string> replace_market_things(long long user_id, const std::vector<std::tuple<long long, long long, std::optional<long long>>>& frames);
 SelectQuery purchase_market_thing(long long user_id, long long frame_number);
 std::optional<json> roll_over_market(long long user_id, long long now, long long new_id, long long reset_at);

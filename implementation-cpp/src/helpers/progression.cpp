@@ -232,7 +232,7 @@ json rank_xp(game_state::State& s, long long amount) {
     }
     s.update("User", row, gjson{{"playerRank", rank}, {"currentRankPoint", balance}});
     if (restore) {
-        stamina::adjust_and_check_stamina(s.uid, restore, rank);
+        stamina::adjust_and_check_stamina(s.uid, restore, before, std::nullopt, false, true);
         s.tables.erase("User");
         row = s.one("User");
         dirty_set(s, "User", row->at("id").get<long long>(), *row);

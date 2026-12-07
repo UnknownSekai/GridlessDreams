@@ -30,7 +30,17 @@ SPLIT_GROUPS = {
     },
 }
 
-CRI_CORE_PREFIXES = ("inst_", "music_", "musicpreview_")
+CRI_CORE_PREFIXES = (
+    "inst_",
+    "music_",
+    "musicpreview_",
+    "resultvoice_",
+    "clearvoice_",
+    "profilevoice_",
+    "level_",
+    "staractvoice_",
+    "photo_",
+)
 
 TUTORIAL_LABEL = "Tutorial"
 TUTORIAL_MUSIC_IDS = (9999,)

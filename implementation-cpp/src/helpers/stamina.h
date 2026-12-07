@@ -14,6 +14,6 @@ long long restored_at(long long current, long long max_st, long long now);
 
 bool adjust_and_check_stamina(long long user_id, long long delta, long long player_rank,
                               std::optional<long long> now = std::nullopt,
-                              bool auto_max_clamp = false);
+                              bool auto_max_clamp = false, bool allow_overflow = false);
 
 }

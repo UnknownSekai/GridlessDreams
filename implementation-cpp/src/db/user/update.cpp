@@ -302,16 +302,17 @@ ExecutableQuery update_birth_date(long long user_id, std::optional<long long> bi
 
 SelectQuery adjust_user_stamina_atomic(long long user_id, long long delta,
                                        long long max_stamina, long long interval_micros,
-                                       long long now_micros, bool auto_max_clamp) {
+                                       long long now_micros, bool auto_max_clamp,
+                                       bool allow_overflow) {
     return SelectQuery(
         "UserModel",
         R"SQL(
         WITH p AS (
             SELECT $1 AS uid, $2 AS delta, $3 AS maxst,
-                   $4 AS interval, $5 AS now, $6 AS clamp
+                   $4 AS interval, $5 AS now, $6 AS clamp, $7 AS overflow
         ),
         eff AS (
-            SELECT u.*, p.delta, p.maxst, p.interval, p.now, p.clamp,
+            SELECT u.*, p.delta, p.maxst, p.interval, p.now, p.clamp, p.overflow,
                 CASE
                     WHEN u."currentStamina" >= p.maxst THEN u."currentStamina"
                     WHEN p.interval <= 0 OR p.now >= u."maxStaminaRestoredAt" THEN p.maxst
@@ -340,10 +341,10 @@ SelectQuery adjust_user_stamina_atomic(long long user_id, long long delta,
         FROM calc c
         WHERE u2."userId" = c."userId"
           AND c.new_st >= 0
-          AND (c.clamp OR c.delta <= 0 OR c.new_st <= c.maxst)
+          AND (c.clamp OR c.overflow OR c.delta <= 0 OR c.new_st <= c.maxst)
         RETURNING *
         )SQL",
-        user_id, delta, max_stamina, interval_micros, now_micros, auto_max_clamp);
+        user_id, delta, max_stamina, interval_micros, now_micros, auto_max_clamp, allow_overflow);
 }
 
 std::vector<std::string> replace_market_things(

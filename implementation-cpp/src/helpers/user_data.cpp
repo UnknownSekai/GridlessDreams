@@ -349,6 +349,7 @@ std::string _table(const std::string& type_name) {
 }
 
 wire::json _to_array(const std::string& type_name, const wire::json& value) {
+    constexpr long long kJstMicros = 9LL * 60 * 60 * 1000000;
     wire::json result = wire::json::object();
     if (!value.is_object()) return result;
     const CamelMap& cm = camelmap(type_name);
@@ -356,6 +357,12 @@ wire::json _to_array(const std::string& type_name, const wire::json& value) {
         auto fit = cm.find(it.key());
         if (fit == cm.end()) continue;
         const wire::FieldSpec* f = fit->second;
+        bool jst = (type_name == "User" && it.key() == "maxStaminaRestoredAt") ||
+                   (type_name == "JewelShop" && it.key() == "rePurchaseDate");
+        if (jst && it.value().is_number_integer() && it.value().get<long long>() > 0) {
+            result[f->fn] = it.value().get<long long>() + kJstMicros;
+            continue;
+        }
         result[f->fn] = conv(f->base, f->is_array, f->kind, it.value());
     }
     return result;
