@@ -1,14 +1,3 @@
-"""apply the zip64 central-dir fix to the vendored miniz (external/ is gitignored + re-downloaded
-by setup-deps, so the fix can't be committed into miniz.c itself). idempotent: safe to re-run.
-
-miniz 3.0.2's mz_zip_reader_read_central_dir sanity-checks each entry's local-header offset with
-the raw 32-bit field. python's zipfile (ZIP64_LIMIT = 2**31-1) stores 0xFFFFFFFF there once an
-offset passes 2 GiB and puts the real offset in a zip64 extra field, so the check sees 0xFFFFFFFF,
-computes 0xFFFFFFFF + size > archive_size and rejects the whole archive (error 9). extraction
-already reads the real 64-bit offset via file_stat, so skipping the check for zip64 placeholder
-entries is enough. without this, base_*.zip past 2 GiB and every extra_*.zip (>4 GiB) fail to mount.
-"""
-
 from __future__ import annotations
 
 import sys

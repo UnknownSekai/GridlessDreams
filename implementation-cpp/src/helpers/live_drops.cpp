@@ -33,7 +33,6 @@ const json* array_field(const json& o, const char* k) {
 
 long long now_utc() { return static_cast<long long>(std::time(nullptr)); }
 
-// Howard Hinnant's days-from-civil (days relative to 1970-01-01)
 long long days_from_civil(long long y, unsigned m, unsigned d) {
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -43,8 +42,6 @@ long long days_from_civil(long long y, unsigned m, unsigned d) {
     return era * 146097 + static_cast<long long>(doe) - 719468;
 }
 
-// epoch seconds of an iso-8601 string; mirrors datetime.fromisoformat after the
-// Z->+00:00 replacement (naive -> utc). false for anything not a valid date(+time).
 bool iso_epoch_seconds(const std::string& s, long long& out) {
     size_t i = 0, n = s.size();
     auto read = [&](int len, int& v) -> bool {
@@ -65,7 +62,7 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     int hh = 0, mm = 0, ss = 0;
     long long tz = 0;
     if (i < n) {
-        ++i;  // date/time separator
+        ++i;
         if (!read(2, hh)) return false;
         if (i >= n || s[i] != ':') return false;
         ++i;
@@ -106,9 +103,6 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     return true;
 }
 
-// three-state read of a frame date field, matching python's inner instant():
-// None_ when the value is falsy (null/missing/empty), Value when parseable,
-// Error when non-empty but unparseable (fromisoformat raises)
 enum class Instant { None_, Value, Error };
 
 Instant instant(const json& frame, const char* key, long long& out) {
@@ -119,7 +113,6 @@ Instant instant(const json& frame, const char* key, long long& out) {
     return iso_epoch_seconds(v, out) ? Instant::Value : Instant::Error;
 }
 
-// {id_: row} over LiveSettingMaster / LiveDropFrameGroupMaster, built once (mirrors _build())
 const std::unordered_map<long long, const json*>& setting_index() {
     static const std::unordered_map<long long, const json*> m = [] {
         std::unordered_map<long long, const json*> r;
@@ -144,7 +137,6 @@ const std::unordered_map<long long, const json*>& frame_group_index() {
     return m;
 }
 
-// start-inclusive, end-exclusive availability window
 bool frame_available(const json& frame, long long now) {
     long long start = 0, end = 0;
     Instant rs = instant(frame, "start_date", start);
@@ -158,7 +150,7 @@ bool frame_available(const json& frame, long long now) {
 bool frame_condition_met(const json& frame, bool stamina_consumed, long long score,
                          long long star_act_count, double achievement_rate) {
     long long cond = int_field(frame, "frame_lot_condition", enums::FrameLotConditionTypes::None_);
-    long long value = int_field(frame, "frame_lot_condition_value", 0);  // null -> 0
+    long long value = int_field(frame, "frame_lot_condition_value", 0);
     if (cond == enums::FrameLotConditionTypes::None_) return true;
     if (cond == enums::FrameLotConditionTypes::ConsumeStamina) return stamina_consumed;
     if (cond == enums::FrameLotConditionTypes::ScoreWithConsumeStamina)
@@ -170,7 +162,7 @@ bool frame_condition_met(const json& frame, bool stamina_consumed, long long sco
     return false;
 }
 
-}  // namespace
+}
 
 std::vector<json> resolve_frames(long long live_setting_master_id, bool stamina_consumed,
                                  long long score, long long star_act_count,
@@ -238,4 +230,4 @@ std::vector<json> grant_frames(long long user_id, const std::vector<json>& frame
     return drops;
 }
 
-}  // namespace live_drops
+}

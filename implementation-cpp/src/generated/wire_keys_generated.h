@@ -1,6 +1,4 @@
 #pragma once
-// Generated from server-of-dreams models/keys.py. Do not edit by hand.
-// MessagePack-CSharp [Key] field table driving wire::to_wire / from_array.
 namespace wire {
 struct FieldSpec { int key; const char* fn; const char* base; bool is_array; const char* kind; bool nullable; };
 struct ModelSpec { const char* name; const FieldSpec* fields; int count; };
@@ -5768,4 +5766,4 @@ static const ModelSpec KEYS_TABLE[] = {
   {"TripleCastAllClassGlobalRankingRewardPackageMaster", _k_TripleCastAllClassGlobalRankingRewardPackageMaster, 6},
 };
 static const int KEYS_TABLE_COUNT = 723;
-}  // namespace wire
+}

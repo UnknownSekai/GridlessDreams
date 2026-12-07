@@ -27,8 +27,6 @@ bool contains_ci(const char* hay, const char* needle) {
     return false;
 }
 
-// $n -> ?n (string-literal aware). SQLite numbered params reuse the bound value for every
-// occurrence of ?n, matching Postgres $n reuse without duplicating args.
 std::string translate_sql(const std::string& sql) {
     std::string out;
     out.reserve(sql.size());
@@ -69,7 +67,6 @@ std::string args_repr(const std::vector<json>& args) {
     return a;
 }
 
-// mirrors DBConnWrapper's `print(query)` before re-raising
 void log_failure(const std::string& sql, const std::vector<json>& args) {
     std::fprintf(stderr, "DB query failed: sql=%s args=%s err=%s\n", sql.c_str(),
                  args_repr(args).c_str(), g_db ? sqlite3_errmsg(g_db) : "(no db)");
@@ -95,7 +92,6 @@ void raw_exec_nothrow(const char* sql) {
     sqlite3_exec(g_db, sql, nullptr, nullptr, nullptr);
 }
 
-// --- json codec: param bind half ---
 void bind_arg(sqlite3_stmt* st, int idx, const json& v) {
     if (v.is_null()) {
         sqlite3_bind_null(st, idx);
@@ -112,7 +108,6 @@ void bind_arg(sqlite3_stmt* st, int idx, const json& v) {
         const std::string& s = v.get_ref<const std::string&>();
         sqlite3_bind_text(st, idx, s.data(), (int)s.size(), SQLITE_TRANSIENT);
     } else {
-        // array / object -> compact JSON text (jsonb columns and the json_each() array trick)
         std::string s = v.dump();
         sqlite3_bind_text(st, idx, s.data(), (int)s.size(), SQLITE_TRANSIENT);
     }
@@ -122,11 +117,6 @@ void bind_all(sqlite3_stmt* st, const std::vector<json>& args) {
     for (size_t i = 0; i < args.size(); ++i) bind_arg(st, (int)i + 1, args[i]);
 }
 
-// --- json codec: row read half ---
-// decltype carries our semantic type for every base-table column (BOOLEAN, JSONTEXT,
-// INTEGER, REAL, TEXT); computed expression columns have no decltype and fall through to the
-// storage class. (SQLITE_ENABLE_COLUMN_METADATA is not compiled in, so the schema::COL_TYPES
-// (table,col) map is not consulted at runtime -- decltype is the equivalent signal.)
 schema::ColType resolve_type(sqlite3_stmt* st, int i, bool& known) {
     const char* decl = sqlite3_column_decltype(st, i);
     known = true;
@@ -231,7 +221,6 @@ std::string command_tag(const std::string& sql, int changes) {
     return verb;
 }
 
-// all *_impl helpers assume the connection mutex is held by the caller
 std::string exec_impl(const std::string& sql, const std::vector<json>& args) {
     sqlite3_stmt* st = prepare_or_throw(sql, args);
     try {
@@ -271,7 +260,7 @@ std::vector<json> fetch_impl(const std::string& sql, const std::vector<json>& ar
     return out;
 }
 
-}  // namespace
+}
 
 bool init(const std::string& path) {
     std::lock_guard<std::recursive_mutex> g(g_mutex);
@@ -378,7 +367,6 @@ std::optional<json> fetchrow(const SelectQuery& q) {
     return rows.front();
 }
 
-// --- Transaction ---
 Transaction::Transaction() : lock_(g_mutex) {
     depth_ = g_tx_depth;
     if (depth_ == 0)
@@ -426,7 +414,6 @@ void Transaction::rollback() {
     active_ = false;
 }
 
-// --- composite executors ---
 std::string composite_update_or_insert(const ExecutableQuery& update_q,
                                        const ExecutableQuery& insert_q) {
     Transaction tx;
@@ -454,4 +441,4 @@ std::vector<json> composite_upsert_returning(const SelectQuery& update_sel,
     return rows;
 }
 
-}  // namespace db
+}

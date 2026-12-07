@@ -3,9 +3,6 @@
 #include "../headers.h"
 #include "../wire.h"
 
-// ports routes/circles.py. every endpoint is a stub returning an empty Circle*
-// result (matching the Python); no payload or path param affects the response.
-
 namespace routes {
 
 namespace {
@@ -17,24 +14,21 @@ void send(httplib::Response& res, const std::string& body) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-// respond(Model()) -> empty result entity, no present
 void respond_empty(httplib::Response& res, const char* result_name) {
     send(res, wire::common_response(result_name, json::object()));
 }
 
-// respond([Model()]) -> a list holding one default entity
 void respond_singleton(httplib::Response& res, const char* result_name) {
     send(res, wire::common_response(result_name, json::array({json::object()})));
 }
 
-// zero status with a non-null level_limit_status (matches the official response)
 json support_company_status() {
     json status = json::object();
     status["level_limit_status"] = json::object();
     return status;
 }
 
-}  // namespace
+}
 
 void register_circles(httplib::Server& svr) {
     svr.Post("/api/Circles/ApproveInvite/:inviteId",
@@ -108,7 +102,6 @@ void register_circles(httplib::Server& svr) {
 
     svr.Get("/api/Circles/GetSupportAndTheaterLevelInformation",
             [](const httplib::Request&, httplib::Response& res) {
-                // hardcoded: all four companies at zero
                 json info = json::object();
                 info["sirius"] = support_company_status();
                 info["eden"] = support_company_status();
@@ -169,4 +162,4 @@ void register_circles(httplib::Server& svr) {
              [](const httplib::Request&, httplib::Response& res) { respond_empty(res, "BooleanResult"); });
 }
 
-}  // namespace routes
+}

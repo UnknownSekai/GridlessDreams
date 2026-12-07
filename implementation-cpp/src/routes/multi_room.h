@@ -5,4 +5,4 @@ namespace routes {
 
 void register_multi_room(httplib::Server& svr);
 
-}  // namespace routes
+}

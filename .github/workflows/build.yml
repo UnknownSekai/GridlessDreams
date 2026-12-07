@@ -1,0 +1,151 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN }}
+
+      - uses: actions/cache@v4
+        with:
+          path: implementation-cpp/external
+          key: deps-android-${{ hashFiles('implementation-cpp/setup-deps.sh') }}
+
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Build libutskmod.so
+        working-directory: implementation-cpp
+        run: |
+          NDK="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
+          if [ -d "$NDK" ]; then export ANDROID_NDK_HOME="$NDK"; else unset ANDROID_NDK_HOME; fi
+          bash build-android.sh
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            scripts/requirements.txt
+            utsk-mod-framework/scripts/requirements.txt
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - run: pip install -r scripts/requirements.txt
+
+      - id: original
+        run: echo "key=$(printf %s "$URL" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        env:
+          URL: ${{ secrets.ORIGINAL_XAPK_URL }}
+
+      - id: original-cache
+        uses: actions/cache@v4
+        with:
+          path: original.xapk
+          key: original-xapk-${{ steps.original.outputs.key }}
+
+      - if: steps.original-cache.outputs.cache-hit != 'true'
+        run: curl -fL --retry 3 -o original.xapk "$URL"
+        env:
+          URL: ${{ secrets.ORIGINAL_XAPK_URL }}
+
+      - run: printf %s "$KEYSTORE" | base64 -d > Dreams.keystore
+        env:
+          KEYSTORE: ${{ secrets.DREAMS_KEYSTORE }}
+
+      - name: Package APK
+        run: python scripts/package.py original.xapk -o GridlessDreams.apk --lib implementation-cpp/output/libutskmod.so
+        env:
+          DREAMS_KS_PASS: ${{ secrets.DREAMS_KS_PASS }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GridlessDreams-android
+          path: GridlessDreams.apk
+          compression-level: 0
+          retention-days: 14
+
+  ios:
+    runs-on: ubuntu-latest
+    env:
+      THEOS: /home/runner/theos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN }}
+
+      - uses: actions/cache@v4
+        with:
+          path: implementation-cpp/external
+          key: deps-ios-${{ hashFiles('implementation-cpp/setup-deps.sh') }}
+
+      - run: sudo apt-get update && sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils
+
+      - id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/theos
+          key: theos-${{ runner.os }}-v1
+
+      - name: Install Theos
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        run: bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Build libutskmod.dylib
+        working-directory: implementation-cpp
+        run: bash build-ios.sh
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            scripts/requirements.txt
+            utsk-mod-framework/scripts/requirements.txt
+
+      - run: pip install -r scripts/requirements.txt
+
+      - id: original
+        run: echo "key=$(printf %s "$URL" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        env:
+          URL: ${{ secrets.ORIGINAL_IPA_URL }}
+
+      - id: original-cache
+        uses: actions/cache@v4
+        with:
+          path: original.ipa
+          key: original-ipa-${{ steps.original.outputs.key }}
+
+      - if: steps.original-cache.outputs.cache-hit != 'true'
+        run: curl -fL --retry 3 -o original.ipa "$URL"
+        env:
+          URL: ${{ secrets.ORIGINAL_IPA_URL }}
+
+      - name: Package IPA
+        run: python scripts/package.py original.ipa -o GridlessDreams.ipa --lib implementation-cpp/output/libutskmod.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GridlessDreams-ios
+          path: GridlessDreams.ipa
+          compression-level: 0
+          retention-days: 14

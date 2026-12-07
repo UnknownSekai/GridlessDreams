@@ -3,8 +3,6 @@
 #include "headers.h"
 #include "wire.h"
 
-// python itself stubs this endpoint (respond([]))
-
 namespace routes {
 
 void register_comics(httplib::Server& svr) {
@@ -14,4 +12,4 @@ void register_comics(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

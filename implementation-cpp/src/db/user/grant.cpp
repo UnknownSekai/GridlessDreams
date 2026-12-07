@@ -16,7 +16,7 @@ std::string join(const std::vector<std::string>& parts, const char* sep) {
     }
     return out;
 }
-}  // namespace
+}
 
 SelectQuery get_character_base(long long user_id, long long base_master_id) {
     return SelectQuery(
@@ -45,8 +45,6 @@ ExecutableQuery create_character(long long user_id, long long row_id, long long 
                                  long long character_base_id,
                                  std::optional<long long> secondary_base_id,
                                  long long secondary_sense_level) {
-    // dual-idol cards (CharacterMaster.secondary_character_base_master_id set) carry a second
-    // owned CharacterBase; single-idol cards leave it NULL with secondarySenseLevel 0
     return ExecutableQuery(
         "INSERT INTO \"character\" "
         "(\"userId\", \"id\", \"characterMasterId\", \"characterBaseId\", \"level\", \"senseLevel\", "
@@ -82,7 +80,6 @@ ExecutableQuery add_stamina(long long user_id, long long amount) {
 ExecutableQuery grant_possession(const std::string& table, const std::string& master_col,
                                  long long user_id, long long row_id, long long master_id,
                                  const wire::json& extra) {
-    // table / master_col / extra keys come from a hardcoded ThingType map, never user input
     std::vector<std::string> cols = {"\"userId\"", "\"id\"", "\"" + master_col + "\""};
     std::vector<json> vals = {json(user_id), json(row_id), json(master_id)};
     for (auto it = extra.begin(); it != extra.end(); ++it) {
@@ -103,9 +100,6 @@ ExecutableQuery grant_possession(const std::string& table, const std::string& ma
 
 std::string grant_collection(const std::string& table, const std::string& array_col,
                              long long user_id, long long master_id) {
-    // append master_id to the per-user singleton's json array (creating the row if absent) without
-    // duplicating; pg built the jsonb in-SQL so no python-list -> json codec is needed. SQLite has
-    // no data-modifying CTEs: run the guarded append, else the first-time insert (composite + changes()).
     ExecutableQuery update_q(
         "UPDATE \"" + table + "\" SET \"" + array_col + "\" = "
         "json_insert(COALESCE(\"" + array_col + "\", '[]'), '$[#]', $2) "
@@ -139,5 +133,5 @@ ExecutableQuery receive_inbox(long long user_id, long long inbox_id, long long n
         now);
 }
 
-}  // namespace user
-}  // namespace db
+}
+}

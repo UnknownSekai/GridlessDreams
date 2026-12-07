@@ -11,15 +11,12 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/profile.py
-
 namespace routes {
 namespace {
 
-using ojson = nlohmann::ordered_json;  // wire payload + results
-using rjson = nlohmann::json;          // db rows (camelCase columns), update values
+using ojson = nlohmann::ordered_json;
+using rjson = nlohmann::json;
 
-// ascii str.title(): capitalize the first letter of each alpha run, lowercase the rest
 std::string title(const std::string& s) {
     std::string out = s;
     bool prev_alpha = false;
@@ -51,7 +48,6 @@ std::string camel(const std::string& name) {
     return out;
 }
 
-// python len(str): count unicode code points (utf-8 non-continuation bytes)
 std::size_t utf8_len(const std::string& s) {
     std::size_t n = 0;
     for (unsigned char c : s)
@@ -59,7 +55,6 @@ std::size_t utf8_len(const std::string& s) {
     return n;
 }
 
-// a scalar payload field -> a db-row json value, preserving its type
 rjson copy_scalar(const ojson& v) {
     if (v.is_string()) return v.get<std::string>();
     if (v.is_boolean()) return v.get<bool>();
@@ -67,16 +62,13 @@ rjson copy_scalar(const ojson& v) {
     return rjson(nullptr);
 }
 
-}  // namespace
+}
 
 void register_profile(httplib::Server& svr) {
-    // /api/Profiles/Edit
     svr.Post("/api/Profiles/Edit", [](const httplib::Request& req, httplib::Response& res) {
         try {
             ojson p = wire::read_request(req.body, "EditUserProfilePayload");
             if (p.is_null()) throw game_state::Rejected();
-            // EditUserProfilePayload fields in model order with their pydantic defaults
-            // (model_dump yields every field; missing/nil -> the default)
             static const std::vector<std::pair<const char*, rjson>> FIELDS = {
                 {"name", rjson(nullptr)},
                 {"introduction", rjson(nullptr)},
@@ -133,4 +125,4 @@ void register_profile(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

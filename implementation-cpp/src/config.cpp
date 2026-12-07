@@ -7,24 +7,12 @@
 #include <stdexcept>
 #include <vector>
 
-#if defined(__ANDROID__)
-#include <android/log.h>
-#elif defined(__APPLE__)
-#include <os/log.h>
-#else
-#include <cstdio>
-#endif
+#include "framework.h"
 
 namespace {
 
 void log_error(const std::string& msg) {
-#if defined(__ANDROID__)
-    __android_log_print(ANDROID_LOG_ERROR, "[UTSK GD]", "%s", msg.c_str());
-#elif defined(__APPLE__)
-    os_log_error(OS_LOG_DEFAULT, "[UTSK GD] %{public}s", msg.c_str());
-#else
-    std::fprintf(stderr, "[UTSK GD] %s\n", msg.c_str());
-#endif
+    fw_log(FW_ERROR, "[GridlessDreams] %s", msg.c_str());
 }
 
 [[noreturn]] void fatal(const std::string& msg) {
@@ -32,7 +20,6 @@ void log_error(const std::string& msg) {
     throw std::runtime_error(msg);
 }
 
-// scalar coercions mirroring Python int()/str()/bool()/float() on config values
 long long as_int(const nlohmann::json& v, long long def) {
     if (v.is_number_integer() || v.is_number_unsigned()) return v.get<long long>();
     if (v.is_number_float()) return static_cast<long long>(v.get<double>());
@@ -69,7 +56,7 @@ nlohmann::json load_yaml(const std::string& path) {
     return parsed;
 }
 
-}  // namespace
+}
 
 namespace config {
 
@@ -120,10 +107,6 @@ void ensure_loaded() {
     std::lock_guard<std::mutex> lk(g_mu);
     if (g_loaded) return;
 
-    // offline build: every value is hardcoded, so there is no config.yml to ship or break.
-    // the DB is a local SQLite file (db.cpp), so the Python psql `database` section is omitted
-    // -- it was never read here. all client-facing URLs point at the in-process server, and
-    // grant_music_tickets is on so songs unlock freely.
     g_config = {
         {"host", "127.0.0.1"},
         {"port", 39046},
@@ -141,10 +124,18 @@ void ensure_loaded() {
         {"static_content_url", "http://127.0.0.1:39046/production/static-assets"},
         {"asset_url", "http://127.0.0.1:39046/production"},
         {"photo_content_url", "http://127.0.0.1:39046"},
-        {"multi_real_time_server_url", "http://127.0.0.1:39046"},
+        {"multi_real_time_server_url", "https://127.0.0.1:8443"},
         {"external_payment_url", "http://127.0.0.1:39046/game/web-shop"},
         {"jwt_secret", "gridlessdreams-offline-local"},
+        {"realtime", {
+            {"host", "127.0.0.1"},
+            {"port", 8443},
+            {"certfile", "certs/realtime-cert.pem"},
+            {"keyfile", "certs/realtime-key.pem"},
+            {"auto_start", false},
+        }},
     };
+    parse_realtime();
     g_loaded = true;
 }
 
@@ -154,7 +145,7 @@ const nlohmann::json* find(const std::string& key) {
     return it == g_config.end() ? nullptr : &*it;
 }
 
-}  // namespace
+}
 
 void load() { ensure_loaded(); }
 
@@ -187,7 +178,7 @@ const nlohmann::json& raw() { ensure_loaded(); return g_config; }
 const Database& database() { ensure_loaded(); return g_database; }
 const Realtime& realtime() { ensure_loaded(); return g_realtime; }
 
-}  // namespace config
+}
 
 namespace constants {
 
@@ -217,7 +208,7 @@ const nlohmann::json* find(const std::string& key) {
     return it == g_constants.end() ? nullptr : &*it;
 }
 
-}  // namespace
+}
 
 void load() { ensure_loaded(); }
 
@@ -248,4 +239,4 @@ bool has(const std::string& key) {
 
 const nlohmann::json& raw() { ensure_loaded(); return g_constants; }
 
-}  // namespace constants
+}

@@ -11,10 +11,10 @@ long long order_index(long long status) {
         TUTORIAL_ORDER.begin(),
         std::find(TUTORIAL_ORDER.begin(), TUTORIAL_ORDER.end(), status)));
 }
-}  // namespace
+}
 
 bool can_advance(long long current, long long target) {
     return order_index(target) >= order_index(current);
 }
 
-}  // namespace tutorial
+}

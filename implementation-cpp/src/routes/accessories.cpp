@@ -15,8 +15,6 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/accessories.py. only LevelUp has real logic; the rest are stubs.
-
 namespace routes {
 namespace {
 
@@ -35,7 +33,6 @@ const json& opt_array(const json& obj, const char* key) {
     return *it;
 }
 
-// lazy master indexes keyed by id_ (built once; master_data::load() runs at startup)
 const json* _accessory_master(long long master_id) {
     static const std::unordered_map<long long, const json*> idx = [] {
         std::unordered_map<long long, const json*> m;
@@ -57,8 +54,6 @@ const json* _pattern_group(long long group_id) {
     return it == idx.end() ? nullptr : it->second;
 }
 
-// coin + item bill to raise an accessory from from_level to to_level, summing every
-// 1-level step in between. nullopt if a step pattern is missing.
 std::optional<std::pair<long long, costs::ItemMap>> _level_cost(const json& group,
                                                                 long long from_level,
                                                                 long long to_level) {
@@ -77,16 +72,14 @@ std::optional<std::pair<long long, costs::ItemMap>> _level_cost(const json& grou
     return std::make_pair(coin, items);
 }
 
-}  // namespace
+}
 
 void register_accessories(httplib::Server& svr) {
-    // /api/Accessories/IncreaseAcquirableAccessoryLimit?toPhase=
     svr.Post("/api/Accessories/IncreaseAcquirableAccessoryLimit",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", json::object());
              });
 
-    // /api/Accessories/{uAccessoryId}/LevelUp/{levelTo}
     svr.Post("/api/Accessories/:uAccessoryId/LevelUp/:levelTo",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long u_accessory_id = std::stoll(req.path_params.at("uAccessoryId"));
@@ -134,8 +127,6 @@ void register_accessories(httplib::Server& svr) {
                      }
                      coin = cost->first;
                      items = cost->second;
-                     // check the whole bill (coin + items) before charging anything, so a partial
-                     // charge can't commit when only one side is affordable
                      costs::ItemMap stock = costs::item_stock(*user_id);
                      std::vector<db::json> currency = db::fetch(db::user::get_currencys(*user_id));
                      bool short_item = false;
@@ -174,29 +165,25 @@ void register_accessories(httplib::Server& svr) {
                  pipeline::respond(res, "BooleanResult", result, json::array(), present);
              });
 
-    // /api/Accessories/Sell
     svr.Post("/api/Accessories/Sell", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "SellAccessoryPayload");
         pipeline::respond(res, "BooleanResult", json::object());
     });
 
-    // /api/Accessories/SetAccessoryAutoSell?rarityFlag=
     svr.Post("/api/Accessories/SetAccessoryAutoSell",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", json::object());
              });
 
-    // /api/Accessories/SetFavorite
     svr.Post("/api/Accessories/SetFavorite", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "AccessoryFavoritePayload");
         pipeline::respond(res, "BooleanResult", json::object());
     });
 
-    // /api/Accessories/{accessoryId}/SwitchLock
     svr.Post("/api/Accessories/:accessoryId/SwitchLock",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", json::object());
              });
 }
 
-}  // namespace routes
+}

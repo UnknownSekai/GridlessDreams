@@ -3,10 +3,6 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/lessons.py. all handlers are stubs returning BooleanResult —
-// overridden by live_modes.py for CreateParty/SetParty/SetPartyLeader (and Start
-// via /api/Lives/StartLesson).
-
 namespace routes {
 
 using wire::json;
@@ -41,4 +37,4 @@ void register_lessons(httplib::Server& svr) {
              });
 }
 
-}  // namespace routes
+}

@@ -46,8 +46,7 @@ if [ ! -f "external/miniz/miniz.h" ]; then
     rm miniz.zip
     cd ../..
 fi
-# miniz 3.0.2 needs a zip64 central-dir fix to mount base/extra portion zips (idempotent)
-python patch_miniz.py
+"$(command -v python3 || command -v python)" patch_miniz.py
 
 if [ ! -d "external/lz4" ]; then
     echo "[*] Cloning lz4..."
@@ -69,11 +68,27 @@ if [ ! -d "external/brotli" ]; then
     git clone --depth 1 --branch v1.1.0 https://github.com/google/brotli.git external/brotli
 fi
 
-# external/miniyaml and external/jwtcrypto are vendored (committed) single-purpose
-# libs -- nothing to fetch
+if [ ! -d "external/mbedtls" ]; then
+    echo "[*] Downloading mbedTLS 3.6.7 (TLS + ALPN for the realtime server; release tarball ships generated psa sources)..."
+    curl -L -o external/mbedtls.tar.bz2 https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.7/mbedtls-3.6.7.tar.bz2
+    cd external
+    tar -xf mbedtls.tar.bz2
+    mv mbedtls-3.6.7 mbedtls
+    rm mbedtls.tar.bz2
+    cd ..
+fi
 
-# NDK - detect OS
-if [ ! -d "external/android-ndk-r26d" ]; then
+if [ ! -d "external/nghttp2" ]; then
+    echo "[*] Downloading nghttp2 1.70.0 (HTTP/2 sans-io; release tarball ships generated nghttp2ver.h)..."
+    curl -L -o external/nghttp2.tar.bz2 https://github.com/nghttp2/nghttp2/releases/download/v1.70.0/nghttp2-1.70.0.tar.bz2
+    cd external
+    tar -xf nghttp2.tar.bz2
+    mv nghttp2-1.70.0 nghttp2
+    rm nghttp2.tar.bz2
+    cd ..
+fi
+
+if [ "$1" != "--no-ndk" ] && [ -z "$ANDROID_NDK_HOME" ] && [ ! -d "external/android-ndk-r26d" ]; then
     OS=$(uname -s)
     case "$OS" in
         Linux*)  NDK_ZIP="android-ndk-r26d-linux.zip" ;;
@@ -90,6 +105,5 @@ if [ ! -d "external/android-ndk-r26d" ]; then
         cd ..
     fi
 fi
-
 
 echo "[*] Dependencies ready!"

@@ -24,10 +24,9 @@ void send(httplib::Response& res, const std::string& body) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-}  // namespace
+}
 
 void register_login(httplib::Server& svr) {
-    // /api/Login
     svr.Post("/api/Login", [](const httplib::Request& req, httplib::Response& res) {
         json payload = wire::read_request(req.body, "LoginPayload");
         std::optional<long long> user_id = user_data::current_user_id(req);
@@ -39,7 +38,6 @@ void register_login(httplib::Server& svr) {
         db::execute(db::account::update_last_login(user_id.value_or(0),
                                                    static_cast<long long>(time(nullptr))));
 
-        // first login surfaces the whole freshly-created account; later logins only touch User
         json present = first_login
                            ? user_data::build_present(
                                  user_id, {"Inbox", "FriendInvitation", "MissionPass", "User"})
@@ -49,4 +47,4 @@ void register_login(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

@@ -1,2 +1,2 @@
-requests==2.32.5
-lief==0.16.5
+UnityPy
+-r ../utsk-mod-framework/scripts/requirements.txt

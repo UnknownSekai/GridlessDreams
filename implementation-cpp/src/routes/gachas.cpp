@@ -20,9 +20,6 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/gachas.py. Roll/{detail} and SetSelectedThings carry the real logic; the
-// reroll endpoints are stubs the Python leaves as stubs.
-
 namespace routes {
 namespace {
 
@@ -47,9 +44,6 @@ long long _random_gacha_id() {
     return dist(eng);
 }
 
-// charge a roll. returns the present-entity names the charge touched, or nullopt -- having
-// written nothing -- when the caller cannot afford it, so the roll is rejected rather than
-// given away. an empty set means a free pull that charged nothing.
 std::optional<std::set<std::string>> _spend_cost(long long user_id, const json& detail) {
     if (jbool(detail, "is_free")) return std::set<std::string>{};
 
@@ -67,8 +61,6 @@ std::optional<std::set<std::string>> _spend_cost(long long user_id, const json& 
         return std::set<std::string>{"Item"};
     }
 
-    // both paid and free jewels charge against freeJewel: no captured roll is priced in paid
-    // jewels, leaving that path unobserved. the free-jewel path is confirmed.
     long long jewels = jint(detail, "free_jewel_amount") + jint(detail, "paid_jewel_amount");
     if (jewels) {
         std::vector<db::json> currencies = db::fetch(db::user::get_currencys(user_id));
@@ -79,10 +71,6 @@ std::optional<std::set<std::string>> _spend_cost(long long user_id, const json& 
     return std::set<std::string>{};
 }
 
-// hand over one prize, returning its ReceivedThing[]. you don't own it -> you get the
-// character/poster itself. you own a non-maxed poster -> it breaks through one phase and the
-// result reports the phase reached. anything else -> it converts, and the conversion lands in
-// received_things instead of the possession.
 std::vector<json> _award_prize(long long user_id, const json& gacha, const json& thing) {
     long long thing_type = jint(thing, "thing_type");
     long long tq = jint(thing, "thing_quantity");
@@ -120,8 +108,6 @@ std::vector<json> _award_prize(long long user_id, const json& gacha, const json&
     if (owns) {
         std::vector<json> converted =
             things::grant_things_consolidated(user_id, gacha::dupe_conversion(gacha, thing));
-        // every converted entry points back at what it replaced, so the client can show the
-        // card that was rolled rather than a bare pile of items
         for (json& received : converted) {
             received["original_type"] = thing_type;
             received["original_id"] = thing_id;
@@ -138,8 +124,6 @@ struct Selection {
     long long max_select;
 };
 
-// (selectable thing ids, min_select, max_select) for a pickup-selection gacha, or nullopt if
-// this gacha has no selection step
 std::optional<Selection> _gacha_selection(long long gacha_master_id) {
     static const std::unordered_map<long long, const json*> gacha_master = [] {
         std::unordered_map<long long, const json*> m;
@@ -169,17 +153,14 @@ std::optional<Selection> _gacha_selection(long long gacha_master_id) {
     return out;
 }
 
-}  // namespace
+}
 
 void register_gachas(httplib::Server& svr) {
-    // /api/Gachas/DecideReRollGacha?gachaDetailMasterId=
     svr.Post("/api/Gachas/DecideReRollGacha", [](const httplib::Request&, httplib::Response& res) {
         pipeline::respond(res, "BooleanResult", json::object());
     });
 
-    // /api/Gachas
     svr.Get("/api/Gachas", [](const httplib::Request&, httplib::Response& res) {
-        // roll_left is always the full limit -- nothing attributes spent rolls to a detail yet
         json out = json::array();
         for (long long gacha_master_id : gacha::active_gacha_ids()) {
             std::pair<long long, long long> flags = gacha::emission_flags(gacha_master_id);
@@ -193,7 +174,6 @@ void register_gachas(httplib::Server& svr) {
         pipeline::respond(res, "GachaInfoResult", out);
     });
 
-    // /api/Gachas/CharacterLineup/{gachaMasterId}
     svr.Get("/api/Gachas/CharacterLineup/:gachaMasterId",
             [](const httplib::Request& req, httplib::Response& res) {
                 long long gacha_master_id = std::stoll(req.path_params.at("gachaMasterId"));
@@ -210,7 +190,6 @@ void register_gachas(httplib::Server& svr) {
                 pipeline::respond(res, "CharacterLineupResult", result);
             });
 
-    // /api/Gachas/GetGachaHistories?cardType=
     svr.Post("/api/Gachas/GetGachaHistories", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         if (!user_id) {
@@ -222,7 +201,6 @@ void register_gachas(httplib::Server& svr) {
             long long v = std::stoll(req.get_param_value("cardType"));
             if (v) card_type = v;
         }
-        // one entry per prize pulled, newest first; every prize of a roll shares its timestamp
         json out = json::array();
         for (const db::json& r : db::fetch(db::user::get_gacha_historys(*user_id, card_type))) {
             json h = json::object();
@@ -233,7 +211,6 @@ void register_gachas(httplib::Server& svr) {
         pipeline::respond(res, "GachaHistoryResult", out);
     });
 
-    // /api/Gachas/PosterLineup/{gachaMasterId}
     svr.Get("/api/Gachas/PosterLineup/:gachaMasterId",
             [](const httplib::Request& req, httplib::Response& res) {
                 long long gacha_master_id = std::stoll(req.path_params.at("gachaMasterId"));
@@ -250,12 +227,10 @@ void register_gachas(httplib::Server& svr) {
                 pipeline::respond(res, "PosterLineupResult", result);
             });
 
-    // /api/Gachas/GetReRollGachaResults?gachaDetailMasterId=
     svr.Post("/api/Gachas/GetReRollGachaResults", [](const httplib::Request&, httplib::Response& res) {
         pipeline::respond(res, "GachaRollResult", json::object());
     });
 
-    // /api/Gachas/{gachaMasterId}/SelectedThings
     svr.Get("/api/Gachas/:gachaMasterId/SelectedThings",
             [](const httplib::Request& req, httplib::Response& res) {
                 long long gacha_master_id = std::stoll(req.path_params.at("gachaMasterId"));
@@ -281,12 +256,10 @@ void register_gachas(httplib::Server& svr) {
                 pipeline::respond(res, "GachaSelectedThingsResult", result);
             });
 
-    // /api/Gachas/ReRollGacha?gachaDetailMasterId=
     svr.Post("/api/Gachas/ReRollGacha", [](const httplib::Request&, httplib::Response& res) {
         pipeline::respond(res, "GachaRollResult", json::object());
     });
 
-    // /api/Gachas/Roll/{gachaDetailMasterId}
     svr.Post("/api/Gachas/Roll/:gachaDetailMasterId", [](const httplib::Request& req, httplib::Response& res) {
         long long gacha_detail_master_id = std::stoll(req.path_params.at("gachaDetailMasterId"));
         std::optional<long long> user_id = user_data::current_user_id(req);
@@ -313,7 +286,6 @@ void register_gachas(httplib::Server& svr) {
         std::vector<json> results;
         for (const json& thing : prizes) {
             std::vector<json> received = _award_prize(*user_id, gacha, thing);
-            // a Rare4 character prize also pays out a pile of its own ActorPiece
             std::vector<json> extra =
                 things::grant_things_consolidated(*user_id, gacha::piece_bonus(gacha, thing));
             json gtr = json::object();
@@ -346,8 +318,6 @@ void register_gachas(httplib::Server& svr) {
             db::execute(db::user::add_gacha_historys(*user_id, card_type, master_ids, now));
         }
 
-        // what the roll paid out, plus what it charged. read the types off the awarded things,
-        // not the prize things: a converted dupe writes items, not the card it was rolled from.
         std::set<std::string> refresh(spent->begin(), spent->end());
         auto add_type = [&refresh](const json& r) {
             std::optional<std::string> pt = things::present_type(r.at("type").get<long long>());
@@ -368,17 +338,14 @@ void register_gachas(httplib::Server& svr) {
         }
 
         json result = json::object();
-        // echoes the DETAIL id back, not the gacha's -- confirmed by two captures
         result["m_gacha_master_id"] = gacha_detail_master_id;
         result["received_things"] = results;
         result["received_bonus_things"] = bonus;
         result["received_detail_bonus_things"] = detail_bonus;
-        // roll_bonuses (milestone rewards) not implemented; every captured banner has an empty list
         result["received_roll_bonus_things"] = json::array();
         pipeline::respond(res, "GachaRollResult", result, json::array(), present);
     });
 
-    // /api/Gachas/{gachaMasterId}/SetSelectedThings
     svr.Post("/api/Gachas/:gachaMasterId/SetSelectedThings",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long gacha_master_id = std::stoll(req.path_params.at("gachaMasterId"));
@@ -392,10 +359,9 @@ void register_gachas(httplib::Server& svr) {
                  std::optional<Selection> selection = _gacha_selection(gacha_master_id);
                  if (!selection) {
                      pipeline::respond(res, "GachaSelectedThingsResult", json::object());
-                     return;  // gacha has no selection step
+                     return;
                  }
 
-                 // keep the client's order, drop duplicates and anything not offered as selectable
                  std::vector<long long> chosen;
                  std::set<long long> seen;
                  auto it = payload.find("gacha_thing_ids");
@@ -421,4 +387,4 @@ void register_gachas(httplib::Server& svr) {
              });
 }
 
-}  // namespace routes
+}

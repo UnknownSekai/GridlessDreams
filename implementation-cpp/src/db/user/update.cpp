@@ -6,11 +6,6 @@
 #include <utility>
 #include <vector>
 
-// ports db/user/update.py. most functions are plain query builders returning an
-// ExecutableQuery/SelectQuery with the Postgres $n placeholders kept verbatim. the data-
-// modifying-CTE functions (DELETE/UPDATE/INSERT inside WITH) have no single-statement SQLite
-// form, so they run through db::composite_* and therefore EXECUTE here and return the result
-// (string tag / rows) instead of a query object -- call these directly, not via db::execute.
 namespace db {
 namespace user {
 namespace {
@@ -48,7 +43,7 @@ std::optional<json> first_or_none(std::vector<json> rows) {
     return std::optional<json>(std::move(rows.front()));
 }
 
-}  // namespace
+}
 
 ExecutableQuery update_party_slots(long long user_id, const std::vector<wire::json>& slots) {
     std::vector<std::string> rows;
@@ -64,8 +59,6 @@ ExecutableQuery update_party_slots(long long user_id, const std::vector<wire::js
         args.push_back(json(s.at("accessoryId")));
         args.push_back(json(s.at("bonusAbilityEnableFlags")));
     }
-    // data-modifying CTE stays one statement, but SQLite has no (VALUES ...) AS v(cols) derived
-    // table -- the column names move onto a WITH alias feeding the UPDATE ... FROM
     std::string sql =
         "WITH v(id, character_id, poster_id, accessory_id, flags) AS (VALUES " + join_csv(rows) +
         ") UPDATE \"party_slot\" AS s SET \"characterId\" = v.character_id, "
@@ -144,7 +137,6 @@ ExecutableQuery update_home_display_preference(long long user_id, const wire::js
 std::vector<std::string> set_home_bgm(long long user_id, long long master_id,
                                       long long selection_type,
                                       std::optional<long long> detail_master_id) {
-    // home_b_g_m is a per-user singleton with no id column, so the old row is dropped first
     ExecutableQuery del =
         eq(R"(DELETE FROM "home_b_g_m" WHERE "userId" = $1)", {json(user_id)});
     ExecutableQuery ins =
@@ -179,7 +171,6 @@ ExecutableQuery update_accessory_level(long long user_id, long long accessory_id
 
 ExecutableQuery update_poster_released_episode(long long user_id, long long poster_id,
                                                long long released_episode) {
-    // cap enforced in SQL so a stale request can't roll it back
     return ExecutableQuery(
         R"(UPDATE "poster" SET "releasedEpisode" = $3 WHERE "userId" = $1 AND "id" = $2 AND "releasedEpisode" < $3)",
         user_id, poster_id, released_episode);
@@ -208,7 +199,6 @@ std::string set_favorite_costumes(long long user_id, long long character_base_ma
 ExecutableQuery add_watch_record(long long user_id, const std::string& table,
                                  const std::string& column, long long new_id,
                                  long long master_id) {
-    // plain idempotent insert (valid SQLite as-is); no unique constraint on (userId, masterId)
     std::string sql = "INSERT INTO \"" + table + "\" (\"userId\", \"id\", \"" + column +
                       "\") SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM \"" + table +
                       "\" WHERE \"userId\" = $1 AND \"" + column + "\" = $3)";
@@ -313,9 +303,6 @@ ExecutableQuery update_birth_date(long long user_id, std::optional<long long> bi
 SelectQuery adjust_user_stamina_atomic(long long user_id, long long delta,
                                        long long max_stamina, long long interval_micros,
                                        long long now_micros, bool auto_max_clamp) {
-    // CTEs p/eff/calc are SELECT-only; only the final UPDATE ... FROM is modifying, which SQLite
-    // supports. ::casts stripped; GREATEST/LEAST -> max/min; CEIL(..)::int -> CAST(ceil(..*1.0)..)
-    // (the *1.0 forces float division); alias needs AS; RETURNING u2.* -> RETURNING *.
     return SelectQuery(
         "UserModel",
         R"SQL(
@@ -402,8 +389,6 @@ std::optional<json> roll_over_market(long long user_id, long long now, long long
         "MarketModel",
         R"(UPDATE "market" SET "lastRefreshedAt" = $2, "refreshTimes" = 0 WHERE "userId" = $1 AND "lastRefreshedAt" < $4 RETURNING *)",
         args);
-    // the upd-guard (NOT EXISTS SELECT 1 FROM upd) is replaced by composite ordering: ins runs
-    // only when upd returned no row
     SelectQuery ins = sq(
         "MarketModel",
         R"(INSERT INTO "market" ("userId", "id", "lastRefreshedAt", "refreshTimes") SELECT $1, $3, $2, 0 WHERE NOT EXISTS (SELECT 1 FROM "market" WHERE "userId" = $1) RETURNING *)",
@@ -494,7 +479,6 @@ std::string record_jewel_shop_purchase(long long user_id,
 std::string touch_viewed_shop(long long user_id, long long category,
                               std::optional<long long> exchange_shop_master_id, long long now,
                               long long new_id) {
-    // exchangeShopMasterId is nullable; IS NOT DISTINCT FROM -> SQLite null-safe IS
     std::vector<json> args{json(user_id), json(category), opt_json(exchange_shop_master_id),
                            json(now), json(new_id)};
     ExecutableQuery upd =
@@ -506,5 +490,5 @@ std::string touch_viewed_shop(long long user_id, long long category,
     return composite_update_or_insert(upd, ins);
 }
 
-}  // namespace user
-}  // namespace db
+}
+}

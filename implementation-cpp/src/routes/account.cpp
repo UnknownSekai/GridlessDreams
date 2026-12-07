@@ -13,9 +13,6 @@
 #include "../unions.h"
 #include "../wire.h"
 
-// ports routes/account.py. register/auth (JWT), takeover + password link and
-// birthdate. stubs stay stubs (connect/delete/disconnect/transition/current).
-
 namespace routes {
 
 namespace {
@@ -27,18 +24,15 @@ void send(httplib::Response& res, const std::string& body) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-// respond(result, present=...) -> common envelope
 void respond(httplib::Response& res, const char* result_name, const json& result,
              const json& present = json::array()) {
     send(res, wire::common_response(result_name, result, json::array(), present));
 }
 
-// respond(Model()) -> empty result entity, no present
 void respond_empty(httplib::Response& res, const char* result_name) {
     respond(res, result_name, json::object());
 }
 
-// days since the unix epoch for a civil date (proleptic gregorian)
 long long days_from_civil(long long y, unsigned m, unsigned d) {
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -54,8 +48,6 @@ long long floor_div(long long a, long long b) {
     return q;
 }
 
-// epoch microseconds of an iso-8601 string; mirrors datetime.fromisoformat after
-// the Z->+00:00 replacement (naive -> utc). false for anything not a valid date(+time).
 bool iso_epoch_micros(const std::string& s, long long& out) {
     size_t i = 0, n = s.size();
     auto read = [&](int len, int& v) -> bool {
@@ -76,7 +68,7 @@ bool iso_epoch_micros(const std::string& s, long long& out) {
     int hh = 0, mm = 0, ss = 0;
     long long tz = 0, frac_us = 0;
     if (i < n) {
-        ++i;  // date/time separator
+        ++i;
         if (!read(2, hh)) return false;
         if (i >= n || s[i] != ':') return false;
         ++i;
@@ -132,9 +124,6 @@ bool iso_epoch_micros(const std::string& s, long long& out) {
     return true;
 }
 
-// helpers.msgpack.iso_to_micros: a wire DateTime -> the epoch micros the db stores.
-// default(DateTime) ("") means "unset" -> none. throws std::invalid_argument when the
-// string is non-empty but unparseable (python's fromisoformat raises ValueError).
 std::optional<long long> iso_to_micros(const std::string& s) {
     if (s.empty()) return std::nullopt;
     long long total_us = 0;
@@ -143,7 +132,7 @@ std::optional<long long> iso_to_micros(const std::string& s) {
     return total_us;
 }
 
-}  // namespace
+}
 
 void register_account(httplib::Server& svr) {
     svr.Post("/api/Account/Authenticate", [](const httplib::Request& req, httplib::Response& res) {
@@ -182,7 +171,6 @@ void register_account(httplib::Server& svr) {
             respond_empty(res, "TakeOverAccountResult");
             return;
         }
-        // unauthenticated on purpose: this is the fresh-install entry point
         const std::string linkage_code = payload.value("linkage_code", std::string());
         const std::string password = payload.value("password", std::string());
         respond(res, "TakeOverAccountResult",
@@ -201,9 +189,6 @@ void register_account(httplib::Server& svr) {
         if (!payload.is_null()) password = payload.value("password", std::string());
         std::pair<json, std::optional<long long>> result =
             account_link::register_take_over_password(user_id, password);
-        // the captured response echoes the ConnectWithPassword row so the client's local
-        // copy reflects the id it now holds. built from the union key directly: data_object()
-        // would drop the aliased id and echo a zero.
         json present = json::array();
         if (result.second.has_value()) {
             present.push_back(json::array(
@@ -233,7 +218,6 @@ void register_account(httplib::Server& svr) {
         }
         db::execute(db::user::update_birth_date(*user_id, birth_date));
         std::optional<json> preference = db::fetchrow(db::user::get_user_preferences(*user_id));
-        // echo the row back so the client's UserPreference reflects the stored date
         json present = json::array();
         if (preference.has_value()) {
             present.push_back(user_data::data_object("UserPreference", *preference));
@@ -244,4 +228,4 @@ void register_account(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

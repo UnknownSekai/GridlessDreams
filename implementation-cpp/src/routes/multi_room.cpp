@@ -3,9 +3,6 @@
 #include "../headers.h"
 #include "../wire.h"
 
-// the Detail/Release/Resignation decorators carry a literal "?hashedMultiRoomId="
-// in the path, so (as in the Python) those routes never match a real request
-
 namespace routes {
 
 namespace {
@@ -17,22 +14,19 @@ void send(httplib::Response& res, const std::string& body) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-// respond(Model()) -> empty result entity, no present
 void respond_empty(httplib::Response& res, const char* result_name) {
     send(res, wire::common_response(result_name, json::object()));
 }
 
-// respond([Model()]) -> a list holding one default entity
 void respond_singleton(httplib::Response& res, const char* result_name) {
     send(res, wire::common_response(result_name, json::array({json::object()})));
 }
 
-// respond([]) -> a bare empty list
 void respond_empty_list(httplib::Response& res) {
     send(res, wire::common_response("", json::array()));
 }
 
-}  // namespace
+}
 
 void register_multi_room(httplib::Server& svr) {
     svr.Post("/api/MultiRooms/Create", [](const httplib::Request& req, httplib::Response& res) {
@@ -50,8 +44,6 @@ void register_multi_room(httplib::Server& svr) {
              [](const httplib::Request&, httplib::Response& res) { respond_empty(res, "MultiRoomDetailResult"); });
 
     svr.Get("/api/MultiRooms", [](const httplib::Request&, httplib::Response& res) {
-        // we don't host rooms, so return an empty list rather than a placeholder room: the client
-        // rejects a placeholder as invalid (this is the request the level-10 unlock walkthrough makes)
         respond_empty_list(res);
     });
 
@@ -75,4 +67,4 @@ void register_multi_room(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

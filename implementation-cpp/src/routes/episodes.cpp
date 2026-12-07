@@ -14,10 +14,6 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/episodes.py. Read/ReadAll grant an episode's read reward once (char
-// episodes gate on release order + advance reading progress); GetDetails returns an
-// EpisodeResult; the scenes/*.bin route serves the raw EpisodeDetailResult[] blob.
-
 namespace routes {
 namespace {
 
@@ -27,13 +23,11 @@ long long get_ll(const master_data::json& o, const char* k, long long def) {
     return it->get<long long>();
 }
 
-// append (thing_type, thing_id, thing_quantity) triples as grant input entries
 void add_rewards(wire::json& out, const std::vector<episodes::RewardThing>& things) {
     for (const episodes::RewardThing& t : things)
         out.push_back(wire::json::array({std::get<0>(t), std::get<1>(t), std::get<2>(t)}));
 }
 
-// python int(): the whole (stripped) string must be a signed decimal integer
 std::optional<long long> py_int(const std::string& s) {
     size_t i = 0, n = s.size();
     while (i < n && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
@@ -52,9 +46,6 @@ std::optional<long long> py_int(const std::string& s) {
     }
 }
 
-// grant an episode's read reward once; ReadAll additionally grants the read-all reward.
-// char episodes gate on the character having the episode released, and advance the
-// character's reading progress + character mission on first read.
 void read_story(const httplib::Request& req, httplib::Response& res, long long eid, bool read_all) {
     try {
         game_state::State s = game_state::transaction(req);
@@ -103,11 +94,9 @@ void read_story(const httplib::Request& req, httplib::Response& res, long long e
     }
 }
 
-}  // namespace
+}
 
 void register_episodes(httplib::Server& svr) {
-    // scene script blob: EpisodeDetailResult[] packed to msgpack, served as the .bin the client
-    // downloads (from an EpisodeResult.EpisodeDetailAssetSource)
     svr.Get("/master-data/production/scenes/:filename",
             [](const httplib::Request& req, httplib::Response& res) {
                 const std::string filename = req.path_params.at("filename");
@@ -116,13 +105,12 @@ void register_episodes(httplib::Server& svr) {
                     res.status = httplib::StatusCode::NotFound_404;
                     return;
                 }
-                const std::string name = filename.substr(0, filename.size() - 4);  // "<id>_<hash>"
+                const std::string name = filename.substr(0, filename.size() - 4);
                 std::optional<long long> episode_id = py_int(name.substr(0, name.find('_')));
                 if (!episode_id) {
                     res.status = httplib::StatusCode::NotFound_404;
                     return;
                 }
-                // id + hash must match the manifest exactly
                 if (name != episodes::scene_bin_name(*episode_id)) {
                     res.status = httplib::StatusCode::NotFound_404;
                     return;
@@ -135,25 +123,19 @@ void register_episodes(httplib::Server& svr) {
                 res.set_content(*data, "application/octet-stream");
             });
 
-    // /api/Episodes/{episodeMasterId}/Read  (read by skipping -> has_read_all = false)
     svr.Post("/api/Episodes/:episodeMasterId/Read",
              [](const httplib::Request& req, httplib::Response& res) {
                  read_story(req, res, std::stoll(req.path_params.at("episodeMasterId")), false);
              });
 
-    // /api/Episodes/{episodeMasterId}/ReadAll  (read all the text -> has_read_all = true)
     svr.Post("/api/Episodes/:episodeMasterId/ReadAll",
              [](const httplib::Request& req, httplib::Response& res) {
                  read_story(req, res, std::stoll(req.path_params.at("episodeMasterId")), true);
              });
 
-    // /api/Episodes/{episodeMasterId}/GetDetails
     svr.Post("/api/Episodes/:episodeMasterId/GetDetails",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long episode_master_id = std::stoll(req.path_params.at("episodeMasterId"));
-                 // a single EpisodeResult (title/storyType/order + EpisodeDetailAssetSource); the
-                 // client downloads that asset source to get the EpisodeDetailResult[] script.
-                 // local metadata fills in the title/order/story type when available.
                  std::optional<wire::json> result = episodes::episode_result(episode_master_id);
                  std::optional<episodes::Meta> metadata = episodes::_local_meta(episode_master_id);
                  if (result && metadata) {
@@ -167,4 +149,4 @@ void register_episodes(httplib::Server& svr) {
              });
 }
 
-}  // namespace routes
+}

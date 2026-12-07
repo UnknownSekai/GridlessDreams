@@ -1,5 +1,4 @@
 @echo off
-REM fetch deps + Android NDK
 
 echo [*] Setting up dependencies...
 
@@ -47,7 +46,6 @@ if not exist external\miniz (
     del miniz.zip
     cd ..\..
 )
-REM miniz 3.0.2 needs a zip64 central-dir fix to mount base/extra portion zips (idempotent)
 python patch_miniz.py
 
 if not exist external\lz4 (
@@ -70,8 +68,25 @@ if not exist external\brotli (
     git clone --depth 1 --branch v1.1.0 https://github.com/google/brotli.git external/brotli
 )
 
-REM external\miniyaml and external\jwtcrypto are vendored (committed) single-purpose
-REM libs -- nothing to fetch
+if not exist external\mbedtls (
+    echo [*] Downloading mbedTLS 3.6.7 ^(TLS + ALPN for the realtime server; release tarball ships generated psa sources^)...
+    curl -L -o external\mbedtls.tar.bz2 https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.7/mbedtls-3.6.7.tar.bz2
+    cd external
+    tar -xf mbedtls.tar.bz2
+    move mbedtls-3.6.7 mbedtls
+    del mbedtls.tar.bz2
+    cd ..
+)
+
+if not exist external\nghttp2 (
+    echo [*] Downloading nghttp2 1.70.0 ^(HTTP/2 sans-io; release tarball ships generated nghttp2ver.h^)...
+    curl -L -o external\nghttp2.tar.bz2 https://github.com/nghttp2/nghttp2/releases/download/v1.70.0/nghttp2-1.70.0.tar.bz2
+    cd external
+    tar -xf nghttp2.tar.bz2
+    move nghttp2-1.70.0 nghttp2
+    del nghttp2.tar.bz2
+    cd ..
+)
 
 if not exist external\android-ndk-r26d (
     echo [*] Downloading Android NDK r26d ^(this may take a while^)...

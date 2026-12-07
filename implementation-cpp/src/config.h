@@ -2,12 +2,6 @@
 #include "json.hpp"
 #include <string>
 
-// deployment config (config.yml) + server-logic constants (constants.yml).
-// ports helpers/config.py and helpers/constants.py. config.yml's required keys
-// are validated on load (hard-fail, like the Python RuntimeError). the host/port
-// and database section are the Python public deployment -- they parse but do NOT
-// drive the C++ server (it listens on 127.0.0.1:39046 and uses SQLite).
-
 namespace config {
 
 struct DatabaseSettings {
@@ -32,8 +26,6 @@ struct Realtime {
     bool auto_start = false;
 };
 
-// read+validate config.yml. safe to call repeatedly; the first access lazily
-// loads anyway. throws std::runtime_error if a required key is missing.
 void load();
 
 long long   get_int(const std::string& key, long long def = 0);
@@ -46,7 +38,7 @@ const nlohmann::json& raw();
 const Database& database();
 const Realtime& realtime();
 
-}  // namespace config
+}
 
 namespace constants {
 
@@ -60,4 +52,4 @@ bool        has(const std::string& key);
 
 const nlohmann::json& raw();
 
-}  // namespace constants
+}

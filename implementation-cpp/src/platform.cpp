@@ -10,22 +10,13 @@
 #include <errno.h>
 #include "miniz.h"
 
-#ifdef __ANDROID__
-#include <android/log.h>
 #include <unistd.h>
+#include <dlfcn.h>
+#ifdef __ANDROID__
 #include <dirent.h>
 #include <jni.h>
-#include <dlfcn.h>
-
-#define LOG(fmt, ...) __android_log_print(ANDROID_LOG_INFO, "[UTSK GD]", fmt, ##__VA_ARGS__)
-#elif defined(__APPLE__)
-#include <dlfcn.h>
-#include <os/log.h>
-#define LOG(fmt, ...) do { char _logbuf[1024]; snprintf(_logbuf, sizeof(_logbuf), fmt, ##__VA_ARGS__); os_log(OS_LOG_DEFAULT, "[UTSK GD] %{public}s", _logbuf); } while(0)
-#else
-#include <cstdio>
-#define LOG(fmt, ...) printf("[UTSK GD] " fmt "\n", ##__VA_ARGS__)
 #endif
+#include "log.h"
 
 static void mkdirs(const std::string& path) {
     std::string cur;
@@ -45,12 +36,6 @@ bool platform::write_file(const std::string& path, const std::string& data) {
     return f.good();
 }
 
-// ============================================================================
-// ZIP — shared across all platforms (uses miniz)
-// ============================================================================
-
-// several portion zips are mounted together into one combined index (base_<platform>.zip +
-// extra_<platform>.zip the user drops on the device), so an asset is found in whichever holds it
 struct ZipArchive {
     mz_zip_archive z{};
     FILE* cfile = nullptr;
@@ -60,10 +45,6 @@ static std::vector<ZipArchive*> g_zips;
 static std::map<std::string, std::pair<size_t, mz_uint>> g_zip_index;
 static std::mutex g_zip_mutex;
 
-// open one zip and merge its files into the combined index (first zip wins a duplicate).
-// strip_prefix is removed from each entry; key_prefix is then prepended. portion entries are
-// "<kind>/<platform>/<rel>", indexed under "_data/assets/<entry>" so the server's
-// read_file("_data/assets/...") asset lookups resolve against whichever portion holds them.
 static bool zip_open(const std::string& zip_path, const std::string& strip_prefix,
                      const std::string& key_prefix = "", int fd = -1) {
     ZipArchive* a = new ZipArchive();
@@ -119,8 +100,6 @@ static bool zip_open(const std::string& zip_path, const std::string& strip_prefi
     return false;
 }
 
-// mount base_<platform>.zip + extra_<platform>.zip from `dirs` (first dir holding each wins).
-// fd_opener (optional) reopens candidates fopen can't read directly (Android scoped storage).
 static void open_portion_zips(const std::vector<std::string>& dirs, const std::string& platform_str,
                               int (*fd_opener)(const std::string&) = nullptr) {
     static const char* GROUPS[] = {"base", "extra"};
@@ -174,10 +153,6 @@ std::vector<std::string> platform::verify_assets(const std::string& os, const st
     return missing;
 }
 
-// ============================================================================
-// ANDROID
-// ============================================================================
-
 #ifdef __ANDROID__
 
 static std::string g_data_dir;
@@ -202,8 +177,6 @@ static void add_unique_dir(std::vector<std::string>& dirs, const std::string& pa
     mkdirs(path);
     dirs.push_back(path);
 }
-
-// ===== JNI =====
 
 typedef jint (*JNI_GetCreatedJavaVMs_t)(JavaVM**, jsize, jsize*);
 
@@ -410,8 +383,6 @@ static std::string jni_read_file(const std::string& path) {
     return result;
 }
 
-// ===== PATHS =====
-
 static std::string find_files_dir(const std::string& pkg) {
     const char* tmpdir = getenv("TMPDIR");
     if (tmpdir) {
@@ -434,7 +405,6 @@ static void build_hardcoded_dirs(std::vector<std::string>& dirs, const std::stri
     add_unique_dir(dirs, "/storage/emulated/0/Android/data/" + pkg + "/files");
     add_unique_dir(dirs, "/storage/self/primary/Android/data/" + pkg + "/files/gridlessdreams");
     add_unique_dir(dirs, "/storage/self/primary/Android/data/" + pkg + "/files");
-    // OBB dirs — always readable by the app, no permissions needed
     add_unique_dir(dirs, "/storage/emulated/0/Android/obb/" + pkg);
     add_unique_dir(dirs, "/sdcard/Android/obb/" + pkg);
     add_unique_dir(dirs, "/storage/self/primary/Android/obb/" + pkg);
@@ -458,7 +428,7 @@ static std::string find_apk_path(const std::string& pkg) {
 static std::string read_marker(const std::string& path) {
     std::ifstream f(path);
     std::string s;
-    std::getline(f, s, '\0');  // whole file (a path has no embedded NUL)
+    std::getline(f, s, '\0');
     return s;
 }
 
@@ -469,10 +439,6 @@ static void extract_apk_assets(const std::string& apk_path, const std::string& d
         return;
     }
 
-    // re-extract whenever the apk changes. the install-hash in apk_path changes on every
-    // (re)install and app update, so bundled data -- above all hooks.json, which is
-    // build-specific (trampoline/slot RVAs) -- never goes stale. a normal relaunch of the
-    // same install matches the marker and skips (fast); otherwise every file is overwritten.
     std::string marker = dest_dir + "/.apk_src";
     bool force = (read_marker(marker) != apk_path);
 
@@ -492,10 +458,7 @@ static void extract_apk_assets(const std::string& apk_path, const std::string& d
         if (rel.empty()) continue;
 
         std::string dest = dest_dir + "/" + rel;
-        // hooks.json is build-specific (trampoline/slot RVAs); always refresh it so a
-        // reinstall never runs against a stale copy even if the apk-change marker misfires
-        bool always = (rel == "hooks.json");
-        if (!always && !force && access(dest.c_str(), F_OK) == 0) continue;
+        if (!force && access(dest.c_str(), F_OK) == 0) continue;
 
         auto last_slash = dest.rfind('/');
         if (last_slash != std::string::npos) mkdirs(dest.substr(0, last_slash));
@@ -508,7 +471,7 @@ static void extract_apk_assets(const std::string& apk_path, const std::string& d
 
     mz_zip_reader_end(&apk);
     if (extracted > 0) LOG("Extracted %d files from APK", extracted);
-    std::ofstream(marker) << apk_path;  // record which apk these files came from
+    std::ofstream(marker) << apk_path;
 }
 
 void platform::init_android() {
@@ -523,9 +486,7 @@ void platform::init_android() {
     LOG("Data dir: %s", g_data_dir.c_str());
     LOG("External dir: %s", g_ext_dir.c_str());
 
-    // hardcoded paths first (fast, always available)
     build_hardcoded_dirs(g_search_dirs, pkg);
-    // JNI-discovered paths on top (SD cards, adoptable storage, etc.)
     jni_add_context_dirs(g_search_dirs);
 
     LOG("Total search dirs: %zu", g_search_dirs.size());
@@ -541,7 +502,6 @@ bool platform::zip_ready() { return !g_zips.empty(); }
 
 void platform::try_open_zip() {
     if (!g_zips.empty()) return;
-    // each search dir + its parent (the user may drop the zips one level up)
     std::vector<std::string> dirs;
     for (auto& d : g_search_dirs) {
         dirs.push_back(d);
@@ -564,7 +524,6 @@ std::string platform::read_file(const std::string& path) {
             return ss.str();
         }
     }
-    // JNI fallback for permission-denied paths
     for (auto& base : g_search_dirs) {
         std::string full = base + "/" + path;
         auto data = jni_read_file(full);
@@ -590,8 +549,6 @@ bool platform::file_exists(const std::string& path) {
 std::string platform::get_data_dir() { return g_data_dir; }
 
 std::string platform::get_writable_dir() {
-    // self-heal: if init_android hasn't run (or the dir came back empty) recompute from
-    // the hardcoded app data path so the db/cache always land somewhere writable
     if (g_data_dir.empty()) {
         std::string pkg = get_package_name();
         if (!pkg.empty()) {
@@ -602,10 +559,6 @@ std::string platform::get_writable_dir() {
     }
     return g_data_dir;
 }
-
-// ============================================================================
-// iOS
-// ============================================================================
 
 #elif defined(__APPLE__)
 
@@ -657,11 +610,9 @@ std::string platform::read_file(const std::string& path) {
     if (g_docs_dir.empty()) g_docs_dir = find_documents_dir();
     init_ios_zip();
 
-    // zip first
     auto zdata = zip_read_file(path);
     if (!zdata.empty()) return zdata;
 
-    // app bundle (small bundled files like masterdata)
     {
         std::ifstream f(g_data_dir + "/" + path, std::ios::binary);
         if (f.is_open()) {
@@ -670,7 +621,6 @@ std::string platform::read_file(const std::string& path) {
             return ss.str();
         }
     }
-    // Documents dir (extracted assets)
     {
         std::ifstream f(g_docs_dir + "/" + path, std::ios::binary);
         if (f.is_open()) {
@@ -708,13 +658,9 @@ std::string platform::get_writable_dir() {
 bool platform::zip_ready() { return !g_zips.empty(); }
 
 void platform::try_open_zip() {
-    g_zip_initialized = false;  // force a rescan so a later-dropped zip is picked up
+    g_zip_initialized = false;
     init_ios_zip();
 }
-
-// ============================================================================
-// DESKTOP FALLBACK
-// ============================================================================
 
 #else
 

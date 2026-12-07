@@ -4,7 +4,6 @@ namespace db {
 namespace user {
 
 SelectQuery get_users(long long user_id) {
-    // coin/freeJewel/paidJewel come from the "currency" table (single source of truth)
     return SelectQuery("UserModel", "SELECT u.*, COALESCE(c.\"coin\", 0) AS \"coin\", COALESCE(c.\"freeJewel\", 0) AS \"freeJewel\", COALESCE(c.\"paidJewel\", 0) AS \"paidJewel\" FROM \"user\" u LEFT JOIN \"currency\" c ON c.\"userId\" = u.\"userId\" WHERE u.\"userId\" = $1", user_id);
 }
 
@@ -169,7 +168,6 @@ SelectQuery get_inboxs(long long user_id) {
 }
 
 SelectQuery get_unchecked_inboxs(long long user_id) {
-    // inbox packages not yet surfaced by checkpackages (its new-package diff)
     return SelectQuery("InboxModel", "SELECT * FROM \"inbox\" WHERE \"userId\" = $1 AND \"checked\" = false", user_id);
 }
 
@@ -458,8 +456,6 @@ SelectQuery get_connect_with_passwords(long long user_id) {
 }
 
 SelectQuery get_connect_with_password_by_linkage_code(const std::string& linkage_code) {
-    // the takeover lookup is by linkage code alone: the caller is unauthenticated and does
-    // not know its own userId yet
     return SelectQuery("ConnectWithPasswordModel", "SELECT * FROM \"connect_with_password\" WHERE \"linkageCode\" = $1", linkage_code);
 }
 
@@ -688,8 +684,6 @@ SelectQuery get_gachas(long long user_id) {
 }
 
 SelectQuery get_gacha_historys(long long user_id, long long card_type, long long limit) {
-    // most recent gacha prizes first. the client asks for the character and poster
-    // histories separately, hence the cardtype filter.
     return SelectQuery("GachaHistoryModel", "SELECT * FROM \"gacha_history\" WHERE \"userId\" = $1 AND \"cardType\" = $2 ORDER BY \"createdAt\" DESC, \"rowId\" DESC LIMIT $3", user_id, card_type, limit);
 }
 
@@ -769,5 +763,5 @@ SelectQuery get_event_camps(long long user_id) {
     return SelectQuery("EventCampModel", "SELECT * FROM \"event_camp\" WHERE \"userId\" = $1", user_id);
 }
 
-}  // namespace user
-}  // namespace db
+}
+}

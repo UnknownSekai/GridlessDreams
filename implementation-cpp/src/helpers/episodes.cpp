@@ -36,7 +36,6 @@ std::optional<std::string> get_str(const json& o, const char* k) {
     return it->get<std::string>();
 }
 
-// bin_hashes.json: episode id (string) -> "<id>_<hash>" scene-blob name. loaded once.
 const json& bin_hashes() {
     static const json data = [] {
         std::string path = _DIR + "/bin_hashes.json";
@@ -49,24 +48,19 @@ const json& bin_hashes() {
     return data;
 }
 
-// scene bins are served under /master-data/production/scenes/ (see routes/episodes.py),
-// so build the client-facing URL off the same master-data base
 [[maybe_unused]] std::string _asset_base() {
     std::string s = config::get_str("master_data_url");
     size_t end = s.find_last_not_of('/');
     return end == std::string::npos ? std::string() : s.substr(0, end + 1);
 }
 
-// episode-master tables that carry title/order and link to a StoryMaster (its .type is the
-// story type: Main/Event/Special). CharacterEpisodeMaster has no story link and no title --
-// its episodes are Side stories.
 const char* const _STORY_EPISODE_TABLES[] = {
     "EpisodeMaster",
     "StoryEventEpisodeMaster",
     "SpecialEpisodeMaster",
 };
 
-std::map<long long, Meta> _EPISODE_META;  // episode_master_id -> (title, order, StoryTypes)
+std::map<long long, Meta> _EPISODE_META;
 
 void _build_meta() {
     if (!_EPISODE_META.empty()) return;
@@ -88,13 +82,10 @@ void _build_meta() {
 
 std::unordered_map<long long, std::optional<Meta>> _LOCAL_META_CACHE;
 
-// the 歌劇目録 (opera catalogue) items -- their item category. it's the extra reward for reading
-// ALL of an episode's text, but only for MAIN-story episodes (EpisodeMaster). event packages
-// also carry the item as a normal read reward, but their full-read grants no extra copy.
 constexpr long long _CATALOGUE_ITEM_CATEGORY = 13;
 
-std::map<long long, std::vector<RewardThing>> _READ_REWARDS;  // episode id -> read reward
-std::map<long long, std::vector<RewardThing>> _READALL_REWARDS;  // main episode id -> catalogue item[s]
+std::map<long long, std::vector<RewardThing>> _READ_REWARDS;
+std::map<long long, std::vector<RewardThing>> _READALL_REWARDS;
 
 void _build_rewards() {
     if (!_READ_REWARDS.empty()) return;
@@ -125,10 +116,6 @@ void _build_rewards() {
 
 std::unordered_map<long long, std::optional<std::string>> _SCENE_BIN_CACHE;
 
-// vendored scene dicts are keyed by the entity aliases (PascalCase, plus one camelCase
-// "slotNumber"); convert to the field-name keys the wire codec packs by. omitted non-zero
-// pydantic defaults (FontSizes.Middle / SpineSizes.Middle) are injected so wire doesn't _zero
-// them; every other omitted field defaults correctly through wire itself.
 struct AliasField {
     const char* alias;
     const char* fn;
@@ -200,7 +187,7 @@ json _convert_scene(const json& s) {
     return out;
 }
 
-}  // namespace
+}
 
 std::optional<std::string> scene_bin_name(long long episode_id) {
     const json& h = bin_hashes();
@@ -232,7 +219,7 @@ std::optional<wire::json> episode_result(long long episode_id) {
     auto it = _EPISODE_META.find(episode_id);
     if (it != _EPISODE_META.end()) {
         meta = it->second;
-    } else {  // absent from master data == a Character (StoryType 4) episode -> local
+    } else {
         meta = _local_meta(episode_id);
         if (!meta) return std::nullopt;
     }
@@ -277,4 +264,4 @@ std::optional<std::string> episode_scene_bin(long long episode_id) {
     return result;
 }
 
-}  // namespace episodes
+}

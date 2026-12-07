@@ -26,8 +26,6 @@
 #include "../helpers/user_data.h"
 #include "generated/enums_generated.h"
 
-// ports routes/lives.py
-
 namespace routes {
 
 namespace {
@@ -49,8 +47,6 @@ using db::user::upsert_live;
 using db::user::upsert_music_bookmark;
 using db::user::upsert_sp_rate;
 
-// LiveMaster -> its MusicMaster. the two id->row maps are built once on first use
-// (mirrors the module-global _LIVE_MASTER / _MUSIC_MASTER lazy fill).
 const json* _music_of(long long live_master_id) {
     static const std::unordered_map<long long, const json*> live_master = [] {
         std::unordered_map<long long, const json*> m;
@@ -76,23 +72,19 @@ bool _is_long_version(long long live_master_id) {
 }
 
 long long _stamina_cost(long long live_master_id, long long ratio) {
-    // MusicMaster.stamina_consumption, scaled by the play's ratio
     const json* music = _music_of(live_master_id);
     long long base = music != nullptr ? music->at("stamina_consumption").get<long long>() : 0;
     return base * std::max<long long>(1, ratio);
 }
 
-// python round(x, 4): nearest 1e-4, ties to even
 double round4(double x) { return std::nearbyint(x * 10000.0) / 10000.0; }
 
-// an int payload field or its default(0); a missing/nil field is absent from the decoded json
 long long pint(const json& payload, const char* key) {
     return payload.value(key, static_cast<long long>(0));
 }
 
-}  // namespace
+}
 
-// /api/Lives/FinishAndValidate
 void lives_finish_and_validate(const httplib::Request& req, httplib::Response& res) {
     std::optional<long long> user_id = user_data::current_user_id(req);
     json payload = pipeline::read_request(req, "FinishLivePayload");
@@ -101,7 +93,6 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
         return;
     }
     if (!score::verify_score_blocks(payload)) {
-        // score-block hash chain does not reproduce -> tampered score, reject
         pipeline::respond(res, "FinishLiveResult", json::object(),
                           json::array({pipeline::fault("InvalidScoreBlockHash")}));
         return;
@@ -114,8 +105,6 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
     const json base_blocks = payload.value("base_score_blocks", json());
     const json star_blocks = payload.value("star_act_score_blocks", json());
 
-    // the client reports score=0 / max_combo=0 / is_cleared=false / judges=null and leaves
-    // the rest to us, so lamp + rate + score all come out of the (hash-verified) score blocks
     std::pair<long long, bool> totals = live_result::play_totals(payload);
     long long score = totals.first;
     bool is_cleared = totals.second;
@@ -124,6 +113,7 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
 
     std::optional<db::json> user = db::fetchrow(get_users(*user_id));
     std::optional<db::json> active = db::fetchrow(get_active_live(*user_id));
+    bool stamina_spent = active.has_value() ? active->at("staminaSpent").get<bool>() : false;
     long long live_master_id =
         active.has_value() ? active->at("liveMasterId").get<long long>() : 0;
     std::vector<db::json> lives;
@@ -139,30 +129,21 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
     long long before_lamp =
         existing != nullptr ? existing->at("clearLamp").get<long long>() : enums::ClearLamps::None_;
     double prev_rate = existing != nullptr ? existing->at("achievementRate").get<double>() : 0.0;
-    // a finish records two separable things. the score -- achievement rate + grade -- is kept on
-    // any manual play, a failed one (life hit 0) included; the game still shows it. the rating --
-    // the chart/player live rate, the clear lamp and SpRate -- is only earned by a clear, so a
-    // fail shows "算出されません" for those. an auto-play run banks neither (it would otherwise
-    // hand out a free 101% all perfect); both still count as a play and still drop rewards
     bool auto_play = active.has_value() ? active->value("isAutoPlay", false) : false;
-    bool score_counts = !auto_play;                 // achievement rate + grade (kept even on a fail)
-    bool rating_counts = is_cleared && !auto_play;  // live rate, clear lamp, SpRate
+    bool score_counts = !auto_play;
+    bool rating_counts = is_cleared && !auto_play;
     bool is_high_score = score_counts && this_rate > prev_rate;
 
     long long best_lamp =
-        rating_counts ? std::max<long long>(before_lamp, new_lamp) : before_lamp;  // worst..best int order
+        rating_counts ? std::max<long long>(before_lamp, new_lamp) : before_lamp;
     double best_rate = score_counts ? std::max(prev_rate, this_rate) : prev_rate;
     long long best_grade = live_result::rate_grade(best_rate);
-    // the rate this run feeds into live-rate math: the real figure on a counted clear, otherwise
-    // the prior best (so a fail / auto play moves no rating)
     double effective_rate = rating_counts ? this_rate : prev_rate;
     long long times = (existing != nullptr ? existing->at("timesCompleted").get<long long>() : 0) + 1;
-    // the chart's live rate (the rating) only moves on a clear; a fail keeps the prior value
     double notation_rate =
         rating_counts ? live_rate::chart_live_rate(live_master_id, best_rate).value_or(0.0)
                       : (existing != nullptr ? existing->at("notationRate").get<double>() : 0.0);
 
-    // the owned Live row's fields that this finish doesn't change carry over (or default)
     long long live_id = existing != nullptr ? existing->at("id").get<long long>() : 0;
     long long live_status =
         existing != nullptr ? existing->at("status").get<long long>() : enums::LiveReleaseStatus::None_;
@@ -170,8 +151,6 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
         db::execute(update_live_result(*user_id, live_master_id, times, best_rate, notation_rate,
                                        best_lamp, best_grade));
     } else if (live_master_id && score_counts) {
-        // a manual play (clear or fail) mints the record so its achievement rate is kept; an auto
-        // play banks nothing, so it leaves no row behind
         std::optional<db::json> id_row = db::fetchrow(next_live_id());
         live_id = id_row.has_value() ? id_row->at("value").get<long long>() : live_master_id;
         json row = json::object();
@@ -186,11 +165,20 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
         db::execute(upsert_live(*user_id, row));
     }
 
-    db::execute(delete_active_lives(*user_id));  // consume the session
+    {
+        auto tx = db::transaction();
+        if (user.has_value() && active.has_value() && active->value("staminaCost", 0LL) > 0 &&
+            !active->at("staminaSpent").get<bool>()) {
+            stamina_spent = stamina::adjust_and_check_stamina(*user_id, -active->value("staminaCost", 0LL),
+                                                              user->at("playerRank").get<long long>());
+            if (stamina_spent) user = db::fetchrow(get_users(*user_id));
+        }
+        db::execute(delete_active_lives(*user_id));
+        tx.commit();
+    }
 
-    // the updated owned Live row goes in present so the client's records reflect it (only when a
-    // row was actually written -- an existing record, or a counted clear)
     json present = json::array();
+    if (stamina_spent && user.has_value()) present.push_back(user_data::data_object("User", *user));
     if (live_master_id && (existing != nullptr || score_counts)) {
         json live_row = json::object();
         live_row["userId"] = *user_id;
@@ -205,10 +193,7 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
         present.push_back(user_data::data_object("Live", live_row));
     }
 
-    // only Extra/Stella/Olivier clears can change release state -- skip everything else.
-    // when they can, re-derive every owned song, then push all changes in one UPDATE.
     if (music_unlock::affects_unlocks(live_master_id)) {
-        // the Extra GOOD budget can only be judged here, off this play's own blocks
         std::vector<nlohmann::json> changed = music_unlock::apply_unlocks(
             *user_id, music_unlock::stella_unlocked_by(
                           live_master_id, is_cleared,
@@ -217,30 +202,21 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
             present.push_back(user_data::data_object("Music", music));
     }
 
-    // live drops: resolve the setting's drop frames whose lot condition this play met,
-    // then consolidate + batch-grant their rewards. long-version songs never drop.
     std::vector<json> live_drops;
     if (!_is_long_version(live_master_id)) {
         long long setting_id =
             active.has_value() ? active->at("liveSettingMasterId").get<long long>() : 0;
         long long star_act_count = star_blocks.is_array() ? static_cast<long long>(star_blocks.size()) : 0;
-        std::vector<json> frames = live_drops::resolve_frames(
-            setting_id,
-            active.has_value() ? active->at("staminaSpent").get<bool>() : false, score,
-            star_act_count, this_rate);
+        std::vector<json> frames =
+            live_drops::resolve_frames(setting_id, stamina_spent, score, star_act_count, this_rate);
         live_drops = live_drops::grant_frames(*user_id, frames);
     }
 
-    // live rate: this chart's (past-best, this-time) + the top-30 total before/after this
-    // play. the profile's playerRate IS that top-30 total, so keep it in sync when it moves.
-    // (0.0, 0.0) for charts with no live rate (Olivier / long-version) -- not null
     std::pair<double, double> lr =
         live_rate::chart_live_rate_result(live_master_id, effective_rate, prev_rate);
     json live_rate_result = json::object();
     live_rate_result["best_ever"] = lr.first;
     live_rate_result["this_time"] = lr.second;
-    // the player rate is the top-30 of the stored per-chart live rates (notationRate), which only
-    // a clear moves -- so a fail keeps its contribution unchanged (rating not given)
     std::vector<double> before_notations;
     for (const db::json& r : lives) before_notations.push_back(r.at("notationRate").get<double>());
     double total_before = live_rate::total_of_live_rates(before_notations);
@@ -253,8 +229,6 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
     double total_after = live_rate::total_of_live_rates(after_notations);
     if (total_after != total_before) db::execute(update_player_rate(*user_id, total_after));
 
-    // Olivier (difficulty 5) clears award star-badge points (SpRate) instead of a live
-    // rate: keep the chart's best points and report the before/after per-chart + total
     json sp_rate_update_result = nullptr;
     std::optional<int> this_points =
         rating_counts ? live_rate::olivier_sp_rate_points(
@@ -303,7 +277,6 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
         present.push_back(user_data::data_object("SpRate", sp_row));
     }
 
-    // refresh what this finish changed for the client: drop rewards + the player rating
     std::set<std::string> refresh;
     if (!live_drops.empty()) {
         for (const json& d : live_drops) {
@@ -314,21 +287,17 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
     }
     if (total_after != total_before) refresh.insert("UserProfile");
     if (!refresh.empty()) {
-        std::vector<user_data::PresentSpec> specs(refresh.begin(), refresh.end());  // sorted
+        std::vector<user_data::PresentSpec> specs(refresh.begin(), refresh.end());
         json extra = user_data::build_present(*user_id, specs);
         for (const json& e : extra) present.push_back(e);
     }
 
-    // the result panel mirrors the save: a manual run reports its own achievement rate + grade (a
-    // fail included), an auto play reports the prior best (no fresh all perfect), and only a clear
-    // shows a clear lamp. the live rate / SpRate are untouched by a fail, so the client renders
-    // "算出されません" for the rating while still showing the achievement rate
     long long result_lamp = score_counts ? new_lamp : before_lamp;
     double display_rate = score_counts ? this_rate : prev_rate;
 
     json rate_result = json::object();
     json ach_result = json::object();
-    ach_result["best_ever"] = round4(prev_rate);  // best_ever = past best only
+    ach_result["best_ever"] = round4(prev_rate);
     ach_result["this_time"] = round4(display_rate);
     rate_result["achievement_rate_result"] = ach_result;
     rate_result["live_rate_result"] = live_rate_result;
@@ -354,8 +323,6 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
     result["sp_rate_update_result"] = sp_rate_update_result;
     result["player_rank_point_result"] = player_rank_point_result;
     result["live_drop_things"] = live_drops;
-    // these must be empty lists, not null -- the result panel iterates them and a null
-    // list NREs the client. empty for now; TODO implement each:
     result["league_rewards"] = json::array();                     // TODO: league-mode finish rewards
     result["audition_rewards"] = json::array();                   // TODO: audition finish rewards
     result["story_event_rewards"] = json::array();                // TODO: story-event finish rewards
@@ -364,7 +331,6 @@ void lives_finish_and_validate(const httplib::Request& req, httplib::Response& r
     pipeline::respond(res, "FinishLiveResult", result, json::array(), present);
 }
 
-// /api/Lives/Retire
 void lives_retire(const httplib::Request& req, httplib::Response& res) {
     std::optional<long long> user_id = user_data::current_user_id(req);
     if (user_id.has_value()) db::execute(delete_active_lives(*user_id));
@@ -373,7 +339,6 @@ void lives_retire(const httplib::Request& req, httplib::Response& res) {
     pipeline::respond(res, "BooleanResult", result);
 }
 
-// /api/Lives/Start
 void lives_start(const httplib::Request& req, httplib::Response& res) {
     std::optional<long long> user_id = user_data::current_user_id(req);
     json payload = pipeline::read_request(req, "StartLivePayload");
@@ -381,33 +346,25 @@ void lives_start(const httplib::Request& req, httplib::Response& res) {
     json unit = json::object();
     if (user_id.has_value() && !payload.is_null()) {
         std::optional<db::json> user = db::fetchrow(get_users(*user_id));
-        bool stamina_spent = false;
         long long live_master_id = pint(payload, "live_master_id");
         long long party_id = pint(payload, "party_id");
         long long live_setting_master_id = pint(payload, "live_setting_master_id");
-        // long-version songs never consume stamina
-        if (user.has_value() && payload.value("use_stamina", false) &&
-            !_is_long_version(live_master_id)) {
-            long long cost = _stamina_cost(live_master_id, pint(payload, "stamina_consumption_ratio"));
-            if (cost > 0 && stamina::adjust_and_check_stamina(
-                                *user_id, -cost, user->at("playerRank").get<long long>())) {
-                stamina_spent = true;
-                user = db::fetchrow(get_users(*user_id));  // reflect spent stamina
-            }
-        }
-        db::execute(delete_active_lives(*user_id));  // one active live per user
+        long long stamina_cost =
+            payload.value("use_stamina", false) && !_is_long_version(live_master_id)
+                ? _stamina_cost(live_master_id, pint(payload, "stamina_consumption_ratio"))
+                : 0;
+        db::execute(delete_active_lives(*user_id));
         std::pair<json, long long> built = live::build_live_unit(*user_id, party_id, live_master_id);
         unit = built.first;
         long long live_id = built.second;
         db::execute(create_active_live(*user_id, live_id, live_master_id, party_id,
-                                       live_setting_master_id, stamina_spent,
-                                       payload.value("is_auto_play", false)));
+                                       live_setting_master_id, false,
+                                       payload.value("is_auto_play", false), stamina_cost));
         if (user.has_value()) present.push_back(user_data::data_object("User", *user));
     }
     pipeline::respond(res, "LiveUnit", unit, json::array(), present);
 }
 
-// /api/Lives/StartMultiLive
 void lives_start_multi_live(const httplib::Request& req, httplib::Response& res) {
     std::optional<long long> user_id = user_data::current_user_id(req);
     json payload = pipeline::read_request(req, "StartMultiLivePayload");
@@ -415,39 +372,27 @@ void lives_start_multi_live(const httplib::Request& req, httplib::Response& res)
     json unit = json::object();
     if (user_id.has_value() && !payload.is_null()) {
         std::optional<db::json> user = db::fetchrow(get_users(*user_id));
-        bool stamina_spent = false;
         long long live_master_id = pint(payload, "live_master_id");
-        // long-version songs never consume stamina
-        if (user.has_value() && payload.value("use_stamina", false) &&
-            !_is_long_version(live_master_id)) {
-            long long cost = _stamina_cost(live_master_id, pint(payload, "stamina_consumption_ratio"));
-            if (cost > 0 && stamina::adjust_and_check_stamina(
-                                *user_id, -cost, user->at("playerRank").get<long long>())) {
-                stamina_spent = true;
-                user = db::fetchrow(get_users(*user_id));  // reflect spent stamina
-            }
-        }
+        long long stamina_cost =
+            user.has_value() && payload.value("use_stamina", false) && !_is_long_version(live_master_id)
+                ? _stamina_cost(live_master_id, pint(payload, "stamina_consumption_ratio"))
+                : 0;
         long long party_id = pint(payload, "party_id");
         if (!party_id) {
             std::vector<db::json> parties = db::fetch(get_partys(*user_id));
             party_id = !parties.empty() ? parties[0].at("id").get<long long>() : 1;
         }
-        // the active room would set liveSettingMasterId; without the realtime registry fall back
-        // to the standard multi-live hall (11: Sirius)
         long long live_setting_master_id = 11;
-        db::execute(delete_active_lives(*user_id));  // one active live per user
+        db::execute(delete_active_lives(*user_id));
         std::pair<json, long long> built = live::build_live_unit(*user_id, party_id, live_master_id);
         unit = built.first;
         long long live_id = built.second;
         db::execute(create_active_live(*user_id, live_id, live_master_id, party_id,
-                                       live_setting_master_id, stamina_spent));
-        if (user.has_value() && stamina_spent)
-            present.push_back(user_data::data_object("User", *user));
+                                       live_setting_master_id, false, false, stamina_cost));
     }
     pipeline::respond(res, "LiveUnit", unit, json::array(), present);
 }
 
-// /api/Lives/Music/EditBookmark
 void lives_edit_bookmark(const httplib::Request& req, httplib::Response& res) {
     std::optional<long long> user_id = user_data::current_user_id(req);
     json payload = pipeline::read_request(req, "EditBookmarkPayload");
@@ -457,24 +402,18 @@ void lives_edit_bookmark(const httplib::Request& req, httplib::Response& res) {
         return;
     }
     long long flag = pint(payload, "bookmark_flag");
-    // MusicMaster ids, filled once (mirrors the cache.music_master membership test)
     static const std::unordered_set<long long> music_ids = [] {
         std::unordered_set<long long> s;
         for (const json& row : master_data::table("MusicMaster"))
             s.insert(row.at("id_").get<long long>());
         return s;
     }();
-    // the flag is a 3-bit mask (Bookmark1/2/4); the enum admits arbitrary ints, so reject
-    // anything outside those bits and any unknown song
     if (flag < 0 || (flag & ~7LL) || music_ids.find(music_id) == music_ids.end()) {
         pipeline::respond(res, "BooleanResult", json::object());
         return;
     }
     bool existed = false;
     {
-        // music_bookmark has no unique (userId, musicMasterId) key, so replace the row inside one
-        // transaction -- the db mutex globally orders writes, standing in for the Postgres per-pair
-        // advisory lock, so repeated taps can't leave duplicate rows. flag 0 just clears it.
         auto tx = db::transaction();
         for (const db::json& r : db::fetch(get_music_bookmarks(*user_id))) {
             if (r.at("musicMasterId").get<long long>() == music_id) {
@@ -495,7 +434,7 @@ void lives_edit_bookmark(const httplib::Request& req, httplib::Response& res) {
     }
     json result = json::object();
     result["is_success"] = true;
-    if (!existed && !flag) {  // nothing was there and nothing to set
+    if (!existed && !flag) {
         pipeline::respond(res, "BooleanResult", result);
         return;
     }
@@ -508,14 +447,12 @@ void lives_edit_bookmark(const httplib::Request& req, httplib::Response& res) {
 }
 
 void register_lives(httplib::Server& svr) {
-    // /api/Lives/CalculateLessonTimingEvents
     svr.Post("/api/Lives/CalculateLessonTimingEvents",
              [](const httplib::Request& req, httplib::Response& res) {
                  pipeline::read_request(req, "CalculateLessonTimeEventPayload");
                  pipeline::respond(res, "LiveTimeEvent", json::object());
              });
 
-    // /api/Lives/CalculateTimingEvents
     svr.Post("/api/Lives/CalculateTimingEvents",
              [](const httplib::Request& req, httplib::Response& res) {
                  std::optional<long long> user_id = user_data::current_user_id(req);
@@ -531,164 +468,121 @@ void register_lives(httplib::Server& svr) {
                  pipeline::respond(res, "LiveTimeEvent", lte);
              });
 
-    // /api/Lives/Music/EditBookmark
     svr.Post("/api/Lives/Music/EditBookmark", lives_edit_bookmark);
 
-    // /api/Lives/FinishAndValidate
     svr.Post("/api/Lives/FinishAndValidate", lives_finish_and_validate);
 
-    // /api/Lives/FinishAnotherNotationLive
     svr.Post("/api/Lives/FinishAnotherNotationLive",
              [](const httplib::Request& req, httplib::Response& res) {
                  pipeline::read_request(req, "FinishAnotherNotationLivePayload");
                  pipeline::respond(res, "FinishLiveResult", json::object());
              });
 
-    // /api/Lives/GetCourseCircleRanking/{mMusicCourseId}
     svr.Post("/api/Lives/GetCourseCircleRanking/:mMusicCourseId",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "", json::array());
              });
 
-    // /api/Lives/GetCourseFriendRanking/{mMusicCourseId}
     svr.Post("/api/Lives/GetCourseFriendRanking/:mMusicCourseId",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "", json::array());
              });
 
-    // /api/Lives/GetCourseNearRanking/{mMusicCourseId}
     svr.Post("/api/Lives/GetCourseNearRanking/:mMusicCourseId",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "", json::array());
              });
 
-    // /api/Lives/GetCourseTopRanking/{mMusicCourseId}
     svr.Post("/api/Lives/GetCourseTopRanking/:mMusicCourseId",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "", json::array());
              });
 
-    // /api/Lives/GetMultiLiveInformation/{multiLiveId}
     svr.Get("/api/Lives/GetMultiLiveInformation/:multiLiveId",
             [](const httplib::Request&, httplib::Response& res) {
                 pipeline::respond(res, "MultiLiveInformation", json::object());
             });
 
-    // /api/Lives/MatchingGhostLive
     svr.Post("/api/Lives/MatchingGhostLive",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "MatchingGhostLiveResult", json::object());
              });
 
-    // /api/Lives/ReadConcertTips?mConcertId=
     svr.Post("/api/Lives/ReadConcertTips",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", json::object());
              });
 
-    // /api/Lives/ReceiveTeamChallengeRewards?uMultiLiveId=
     svr.Post("/api/Lives/ReceiveTeamChallengeRewards",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "", json::array());
              });
 
-    // /api/Lives/Retire
     svr.Post("/api/Lives/Retire", lives_retire);
 
-    // /api/Lives/SelectMusicCourseRandomMusic
     svr.Post("/api/Lives/SelectMusicCourseRandomMusic",
              [](const httplib::Request& req, httplib::Response& res) {
                  pipeline::read_request(req, "SelectMusicCourseRandomMusicPayload");
                  pipeline::respond(res, "MusicCourseRandomSelectResult", json::object());
              });
 
-    // /api/Lives/Start
     svr.Post("/api/Lives/Start", lives_start);
 
-    // /api/Lives/StartBonusLive
     svr.Post("/api/Lives/StartBonusLive", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "StartLivePayload");
-        // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-        //   music_master_id, bonus_live_stage_master.sense_notation_master_id)
         pipeline::respond(res, "LiveUnit", json::object());
     });
 
-    // /api/Lives/StartConcert
     svr.Post("/api/Lives/StartConcert", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "StartLivePayload");
-        // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-        //   music_master_id, concert_stage_master.sense_notation_master_id)
         pipeline::respond(res, "LiveUnit", json::object());
     });
 
-    // /api/Lives/StartGhostLive
     svr.Post("/api/Lives/StartGhostLive", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "StartLivePayload");
-        // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-        //   music_master_id, ghost_live_master.sense_notation_master_id)
         pipeline::respond(res, "LiveUnit", json::object());
     });
 
-    // /api/Lives/StartLesson
     svr.Post("/api/Lives/StartLesson", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "StartLessonPayload");
-        // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-        //   music_master_id, sense_notation_master_id)  # lesson sense-notation source TBD
         pipeline::respond(res, "LiveUnit", json::object());
     });
 
-    // /api/Lives/StartMultiLive
     svr.Post("/api/Lives/StartMultiLive", lives_start_multi_live);
 
-    // /api/Lives/StartMultiRoomLive
     svr.Post("/api/Lives/StartMultiRoomLive",
              [](const httplib::Request& req, httplib::Response& res) {
                  pipeline::read_request(req, "StartMultiRoomLivePayload");
-                 // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-                 //   music_master_id, league_master.sense_notation_master_id)  # league/multi source TBD
                  pipeline::respond(res, "LiveUnit", json::object());
              });
 
-    // /api/Lives/StartMusicCourseLive
     svr.Post("/api/Lives/StartMusicCourseLive",
              [](const httplib::Request& req, httplib::Response& res) {
                  pipeline::read_request(req, "StartLivePayload");
-                 // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-                 //   music_master_id, sense_notation_master_id)  # music-course sense-notation source TBD
                  pipeline::respond(res, "LiveUnit", json::object());
              });
 
-    // /api/Lives/StartTournament
     svr.Post("/api/Lives/StartTournament", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "StartTournamentPayload");
-        // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-        //   music_master_id, league_master.sense_notation_master_id)  # tournament source TBD
         pipeline::respond(res, "LiveUnit", json::object());
     });
 
-    // /api/Lives/StartTrialPartyEventStage
     svr.Post("/api/Lives/StartTrialPartyEventStage",
              [](const httplib::Request& req, httplib::Response& res) {
                  pipeline::read_request(req, "StartLivePayload");
-                 // scripted: time_events = build_live_time_event(conn, user_id, party_id,
-                 //   music_master_id, trial_party_event_stage_master.sense_notation_master_id)
                  pipeline::respond(res, "LiveUnit", json::object());
              });
 
-    // /api/Lives/StartTripleCastLive
     svr.Post("/api/Lives/StartTripleCastLive",
              [](const httplib::Request& req, httplib::Response& res) {
                  pipeline::read_request(req, "StartTripleCastLivePayload");
-                 // scripted: one build_live_time_event per unit, from
-                 //   triple_cast_master.sense_notation_master_id{1,2,3}
                  pipeline::respond(res, "StartTripleCastLiveResult", json::object());
              });
 
-    // /api/Lives/UpdateClearLamps/{multiLiveId}
     svr.Post("/api/Lives/UpdateClearLamps/:multiLiveId",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "UpdateClearLampResult", json::object());
              });
 }
 
-}  // namespace routes
+}

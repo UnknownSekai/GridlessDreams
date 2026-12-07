@@ -3,8 +3,6 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/posters.py. every handler is a stub returning BooleanResult().
-
 namespace routes {
 
 using wire::json;
@@ -37,4 +35,4 @@ void register_posters(httplib::Server& svr) {
              });
 }
 
-}  // namespace routes
+}

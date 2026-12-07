@@ -4,8 +4,6 @@
 
 namespace db::friends {
 
-// -- friendships ---------------------------------------------------------------
-
 db::SelectQuery get_friends(long long user_id) {
     return db::SelectQuery(
         "FriendModel",
@@ -46,8 +44,6 @@ db::ExecutableQuery set_friend_favorite(long long user_id, long long friend_user
         favorite);
 }
 
-// -- requests ------------------------------------------------------------------
-
 db::SelectQuery get_received_requests(long long user_id) {
     return db::SelectQuery(
         "FriendRequestModel",
@@ -87,8 +83,6 @@ db::ExecutableQuery remove_request(long long from_user_id, long long to_user_id)
         to_user_id);
 }
 
-// -- blocks (user_block table) -------------------------------------------------
-
 db::SelectQuery get_blocks(long long user_id) {
     return db::SelectQuery(
         "UserBlockModel", "SELECT * FROM \"user_block\" WHERE \"userId\" = $1", user_id);
@@ -109,4 +103,4 @@ db::ExecutableQuery remove_block(long long user_id, long long block_user_id) {
         std::to_string(block_user_id));
 }
 
-}  // namespace db::friends
+}

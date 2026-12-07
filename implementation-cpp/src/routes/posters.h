@@ -5,4 +5,4 @@ namespace routes {
 
 void register_posters(httplib::Server& svr);
 
-}  // namespace routes
+}

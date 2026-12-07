@@ -5,4 +5,4 @@ namespace routes {
 
 void register_lessons(httplib::Server& svr);
 
-}  // namespace routes
+}

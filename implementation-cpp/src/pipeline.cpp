@@ -5,12 +5,6 @@
 #include "headers.h"
 #include "wire.h"
 
-// ports the httplib-facing surface of helpers/msgpack.py. the msgpack codec, LZ4
-// decompression and the 5-pack envelope all live in wire.cpp; this layer only adds
-// the httplib::Request/Response adapters and the Fault/DeletedDataObject builders.
-// app.py's lifespan, /master-data/production route and exception handlers are not
-// part of this surface -- they live in main.cpp / routes.cpp.
-
 namespace pipeline {
 
 json read_request(const httplib::Request& req, const char* name) {
@@ -29,7 +23,6 @@ json read_request_list(const httplib::Request& req, const char* name) {
     const msgpack::object& raw = oh.get();
     if (raw.type != msgpack::type::ARRAY) return out;
     const auto& arr = raw.via.array;
-    // a bare (non-nested) payload array is read as a one-entry batch
     bool any_nested = false;
     for (uint32_t i = 0; i < arr.size; ++i) {
         if (arr.ptr[i].type == msgpack::type::ARRAY) {
@@ -67,7 +60,7 @@ void apply_headers(httplib::Response& res) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-}  // namespace
+}
 
 void respond(httplib::Response& res, const char* result_name, const json& result,
              const json& faults, const json& present, const json& deleted,
@@ -91,4 +84,4 @@ void raw_response(httplib::Response& res, const char* result_name, const json& r
     apply_headers(res);
 }
 
-}  // namespace pipeline
+}

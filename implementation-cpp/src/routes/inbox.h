@@ -5,4 +5,4 @@ namespace routes {
 
 void register_inbox(httplib::Server& svr);
 
-}  // namespace routes
+}

@@ -26,18 +26,12 @@
 #include "platform.h"
 #include "wire.h"
 
-// ports routes/photo.py. WatchMusicVideo/WatchTheaterStory/GeneratePhoto/Album*Arranging/
-// SetCharacterBaseTags/GetAlbumMainPage carry real logic (raw positional msgpack arrays,
-// not KEYS models); the rest are stubs. PIL JPEG verification is replaced by a minimal
-// SOI/format header check (port plan), so dimension validation is dropped.
-
 namespace routes {
 namespace {
 
-using ojson = nlohmann::ordered_json;  // request/wire json
-using rjson = nlohmann::json;          // db/state json (camelCase columns)
+using ojson = nlohmann::ordered_json;
+using rjson = nlohmann::json;
 
-// photos live under the writable data dir, matching the platform _data convention
 std::string photo_root() {
     static const std::string root = platform::get_writable_dir() + "/_data/photos";
     return root;
@@ -48,20 +42,15 @@ bool ends_with(const std::string& s, const std::string& suffix) {
            s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
-// explicit conversions between the request (ordered) and db (unordered) json flavours;
-// mixing them in an overloaded call (operator==, push_back) is otherwise ambiguous
 ojson as_ojson(const rjson& v) { return v; }
 rjson as_rjson(const ojson& v) { return v; }
 
-// GeneratePhotoResult() with its python model defaults: rarity defaults to PhotoRarities.Rare1
-// (=1), not default(enum)=0, so an empty wire object would mis-encode slot 3 as 0
 ojson default_generate_photo_result() {
     ojson r;
     r["rarity"] = enums::PhotoRarities::Rare1;
     return r;
 }
 
-// python truthiness for a raw decoded value
 bool truthy(const ojson& v) {
     if (v.is_null()) return false;
     if (v.is_boolean()) return v.get<bool>();
@@ -72,8 +61,6 @@ bool truthy(const ojson& v) {
     if (v.is_array() || v.is_object()) return !v.empty();
     return true;
 }
-
-// ---- local filesystem helpers (direct I/O; read + write share one base) ----
 
 void make_dir(const std::string& p) {
 #ifdef _WIN32
@@ -106,7 +93,6 @@ std::string read_all(const std::string& path) {
     return ss.str();
 }
 
-// mirrors python path.open("xb"): create+write, failing if the file already exists
 void write_exclusive(const std::string& path, const std::string& data) {
     auto slash = path.rfind('/');
     if (slash != std::string::npos) mkdirs(path.substr(0, slash));
@@ -122,8 +108,8 @@ std::string new_uuid() {
     std::uniform_int_distribution<int> d(0, 255);
     unsigned char b[16];
     for (unsigned char& x : b) x = static_cast<unsigned char>(d(rng));
-    b[6] = static_cast<unsigned char>((b[6] & 0x0F) | 0x40);  // version 4
-    b[8] = static_cast<unsigned char>((b[8] & 0x3F) | 0x80);  // variant 10xx
+    b[6] = static_cast<unsigned char>((b[6] & 0x0F) | 0x40);
+    b[8] = static_cast<unsigned char>((b[8] & 0x3F) | 0x80);
     char buf[37];
     std::snprintf(buf, sizeof(buf),
                   "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1],
@@ -142,8 +128,6 @@ std::string replace_all(std::string s, const std::string& from, const std::strin
     return s;
 }
 
-// mimics python uuid.UUID(hex): strip urn:/uuid: prefixes, braces and dashes, then
-// require exactly 32 hex digits. doubles as the path-traversal gate for photo_image.
 bool valid_uuid(std::string s) {
     s = replace_all(s, "urn:", "");
     s = replace_all(s, "uuid:", "");
@@ -160,9 +144,6 @@ bool valid_uuid(std::string s) {
     return true;
 }
 
-// ---- photo logic ----
-
-// upsert a MusicVideo/TheaterStory watch row; valid is the master-existence check
 void watch(httplib::Response& res, const httplib::Request& req, const std::string& entity,
            const std::string& field, long long ident, bool valid) {
     try {
@@ -182,7 +163,6 @@ void watch(httplib::Response& res, const httplib::Request& req, const std::strin
     }
 }
 
-// exact server lottery weights were never exposed; preserve the documented minimum tier
 long long film_rarity(const ojson& film_j) {
     if (!film_j.is_number_integer() && !film_j.is_number_unsigned())
         throw game_state::Rejected("Unsupported film");
@@ -191,7 +171,6 @@ long long film_rarity(const ojson& film_j) {
     return std::min<long long>(film - 510000, 5);
 }
 
-// minimal JPEG header check (replaces PIL verify); returns the raw bytes to store
 std::string jpeg_bytes(const ojson& data) {
     if (!data.is_array() || data.size() < 4 || data.size() > 12000000)
         throw game_state::Rejected("Invalid photo image");
@@ -210,7 +189,6 @@ std::string jpeg_bytes(const ojson& data) {
     return out;
 }
 
-// raw[...] is a msgpack bin (array of bytes here); decode its nested album layout
 ojson unpack_items(const ojson& raw) {
     if (!raw.is_array()) throw game_state::Rejected("Invalid album layout");
     std::string body;
@@ -377,10 +355,9 @@ void album_arranging(const httplib::Request& req, httplib::Response& res) {
     }
 }
 
-}  // namespace
+}
 
 void register_photo(httplib::Server& svr) {
-    // /api/Photo/WatchMusicVideo?mMusicVideoId=
     svr.Post("/api/Photo/WatchMusicVideo", [](const httplib::Request& req, httplib::Response& res) {
         long long m_music_video_id =
             req.has_param("mMusicVideoId") ? std::stoll(req.get_param_value("mMusicVideoId")) : 0;
@@ -388,7 +365,6 @@ void register_photo(httplib::Server& svr) {
               game_state::master("music_video_master", m_music_video_id) != nullptr);
     });
 
-    // /api/Photo/WatchTheaterStory?mTheaterStoryId=
     svr.Post("/api/Photo/WatchTheaterStory",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long m_theater_story_id =
@@ -409,7 +385,6 @@ void register_photo(httplib::Server& svr) {
                  watch(res, req, "TheaterStory", "theaterStoryMasterId", m_theater_story_id, valid);
              });
 
-    // /photo/{variant}/{filename}  (local photo image serving)
     svr.Get(R"(/photo/([^/]+)/([^/]+))", [](const httplib::Request& req, httplib::Response& res) {
         const std::string variant = req.matches[1].str();
         const std::string filename = req.matches[2].str();
@@ -429,7 +404,6 @@ void register_photo(httplib::Server& svr) {
         res.set_content(read_all(path), "image/jpeg");
     });
 
-    // /api/Photos/GeneratePhoto
     svr.Post("/api/Photos/GeneratePhoto", [](const httplib::Request& req, httplib::Response& res) {
         std::vector<std::string> saved;
         try {
@@ -509,7 +483,6 @@ void register_photo(httplib::Server& svr) {
         }
     });
 
-    // /api/Photos/FinishGeneratePhoto
     svr.Post("/api/Photos/FinishGeneratePhoto",
              [](const httplib::Request& req, httplib::Response& res) {
                  {
@@ -521,11 +494,9 @@ void register_photo(httplib::Server& svr) {
                  pipeline::respond(res, "BooleanResult", result);
              });
 
-    // /api/Photo/AlbumSimpleArranging  &  /api/Photo/AlbumDetailArranging
     svr.Post("/api/Photo/AlbumSimpleArranging", album_arranging);
     svr.Post("/api/Photo/AlbumDetailArranging", album_arranging);
 
-    // /api/Photo/SetCharacterBaseTags
     svr.Post("/api/Photo/SetCharacterBaseTags",
              [](const httplib::Request& req, httplib::Response& res) {
                  try {
@@ -560,7 +531,6 @@ void register_photo(httplib::Server& svr) {
                  }
              });
 
-    // /api/Photo/GetAlbumMainPage?targetUserId=
     svr.Post("/api/Photo/GetAlbumMainPage",
              [](const httplib::Request& req, httplib::Response& res) {
                  game_state::State s = game_state::transaction(req);
@@ -601,82 +571,68 @@ void register_photo(httplib::Server& svr) {
                  pipeline::respond(res, nullptr, out);
              });
 
-    // ---- remaining photo endpoints (not yet implemented) ----
-
-    // /api/Photo/AbilityVarietyUp
     svr.Post("/api/Photo/AbilityVarietyUp", [](const httplib::Request& req, httplib::Response& res) {
         (void)pipeline::read_request(req, "AbilityVarietyUpPayload");
         pipeline::respond(res, "BooleanResult", ojson::object());
     });
 
-    // /api/Photo/AlbumReset?isAllReset=
     svr.Post("/api/Photo/AlbumReset", [](const httplib::Request&, httplib::Response& res) {
         pipeline::respond(res, "BooleanResult", ojson::object());
     });
 
-    // /api/Photo/ChangePhotoAbility
     svr.Post("/api/Photo/ChangePhotoAbility",
              [](const httplib::Request& req, httplib::Response& res) {
                  (void)pipeline::read_request(req, "ChangePhotoAbilityPayload");
                  pipeline::respond(res, "BooleanResult", ojson::object());
              });
 
-    // /api/Photo/Preset/Change/{presetOrder}
     svr.Post("/api/Photo/Preset/Change/:presetOrder",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", ojson::object());
              });
 
-    // /api/Photos/GeneratePhotos
     svr.Post("/api/Photos/GeneratePhotos", [](const httplib::Request& req, httplib::Response& res) {
         (void)pipeline::read_request(req, "GeneratePhotosPayload");
         pipeline::respond(res, "GeneratePhotoResult",
                           ojson::array({default_generate_photo_result()}));
     });
 
-    // /api/Photo/IncreaseAcquirablePhotoLimit?toPhase=
     svr.Post("/api/Photo/IncreaseAcquirablePhotoLimit",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", ojson::object());
              });
 
-    // /api/Photos/PhotoLevelUp
     svr.Post("/api/Photos/PhotoLevelUp", [](const httplib::Request& req, httplib::Response& res) {
         (void)pipeline::read_request(req, "LevelUpPhotoPayload");
         pipeline::respond(res, "LevelUpPhotoResult", ojson::object());
     });
 
-    // /api/Photos/RegeneratePhoto?uPhotoId=
     svr.Post("/api/Photos/RegeneratePhoto", [](const httplib::Request& req, httplib::Response& res) {
         (void)pipeline::read_request(req, "GeneratePhotoPayload");
         pipeline::respond(res, "GeneratePhotoResult", default_generate_photo_result());
     });
 
-    // /api/Photos/Sell
     svr.Post("/api/Photos/Sell", [](const httplib::Request& req, httplib::Response& res) {
         (void)pipeline::read_request(req);
         pipeline::respond(res, "BooleanResult", ojson::object());
     });
 
-    // /api/Photo/SetAlbumPublishing
     svr.Post("/api/Photo/SetAlbumPublishing",
              [](const httplib::Request& req, httplib::Response& res) {
                  (void)pipeline::read_request(req, "SetAlbumPublishingPayload");
                  pipeline::respond(res, "BooleanResult", ojson::object());
              });
 
-    // /api/Photo/Preset/SetName/{presetOrder}
     svr.Post("/api/Photo/Preset/SetName/:presetOrder",
              [](const httplib::Request& req, httplib::Response& res) {
                  (void)pipeline::read_request(req);
                  pipeline::respond(res, "BooleanResult", ojson::object());
              });
 
-    // /api/Photos/{photoId}/SwitchLock
     svr.Post("/api/Photos/:photoId/SwitchLock",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", ojson::object());
              });
 }
 
-}  // namespace routes
+}

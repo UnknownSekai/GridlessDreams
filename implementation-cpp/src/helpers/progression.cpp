@@ -20,27 +20,19 @@
 #include "helpers/stamina.h"
 #include "master_data.h"
 
-// ports helpers/progression.py. lesson/course lifecycles + player-rank XP +
-// daily-usage accounting. lesson star points and rank XP per stamina are
-// explicit policy constants (constants.yml), not reverse engineering.
-
 namespace progression {
 
-using gjson = game_state::json;    // db rows (camelCase columns, plain json)
-using ojson = game_state::ojson;   // master rows (ordered json)
+using gjson = game_state::json;
+using ojson = game_state::ojson;
 
 namespace {
 
 constexpr long long kMicro = 1'000'000;
 
-// time.time_ns() // 1000 (epoch micros)
 long long now_micros() { return static_cast<long long>(std::time(nullptr)) * kMicro; }
 
-// python round(x, 4): nearest 1e-4, ties to even (FE_TONEAREST)
 double round4(double x) { return std::nearbyint(x * 10000.0) / 10000.0; }
 
-// python str(float): shortest round-tripping repr, fixed notation for this
-// field's magnitudes, always carrying a decimal point
 std::string py_float_str(double v) {
     if (std::isnan(v)) return "nan";
     if (std::isinf(v)) return v < 0 ? "-inf" : "inf";
@@ -54,7 +46,6 @@ std::string py_float_str(double v) {
         }
     }
     std::string s(buf);
-    // %g may pick scientific notation; python repr stays fixed in this range
     if (s.find('e') != std::string::npos || s.find('E') != std::string::npos) {
         for (int dp = 0; dp <= 17; ++dp) {
             std::snprintf(buf, sizeof(buf), "%.*f", dp, v);
@@ -68,7 +59,6 @@ std::string py_float_str(double v) {
     return s;
 }
 
-// python truthiness for a json value
 bool is_truthy(const gjson& v) {
     if (v.is_null()) return false;
     if (v.is_boolean()) return v.get<bool>();
@@ -80,7 +70,6 @@ bool is_truthy(const gjson& v) {
     return false;
 }
 
-// a payload list attribute by reference, null when absent (python `obj.attr`)
 const json& payload_member(const json& p, const char* key) {
     static const json kNull = json(nullptr);
     if (p.is_object()) {
@@ -90,7 +79,6 @@ const json& payload_member(const json& p, const char* key) {
     return kNull;
 }
 
-// self.dirty[(entity, pk)] = value -- replace in place (keeping position) or append
 void dirty_set(game_state::State& s, const std::string& entity, long long pk, const gjson& value) {
     for (auto& e : s.dirty)
         if (e.first.first == entity && e.first.second == pk) {
@@ -100,7 +88,7 @@ void dirty_set(game_state::State& s, const std::string& entity, long long pk, co
     s.dirty.emplace_back(std::make_pair(entity, pk), value);
 }
 
-}  // namespace
+}
 
 const nlohmann::json& rules() { return constants::raw(); }
 
@@ -184,7 +172,6 @@ json lesson_party(game_state::State& s, long long base) {
         const ojson* cm = game_state::master("character_master", cmid);
         if (cm->at("character_base_master_id").get<long long>() == base) owned.push_back(r);
     }
-    // reverse sort by (level, awakeningPhase, id); stable keeps equal-key order
     std::stable_sort(owned.begin(), owned.end(), [](const gjson& a, const gjson& b) {
         auto key = [](const gjson& c) {
             return std::make_tuple(c.at("level").get<long long>(),
@@ -292,10 +279,8 @@ void finish_lesson(game_state::State& s, long long base, const json& p, json& re
              gjson{{"bestScore", std::max(before, score)},
                    {"rewardReceivedHighScore", std::max(reward_received, score)}});
     use_daily(s, "dailyLessonTimes");
-    // generous preservation fallback, not an exact formula (constants.yml)
     long long points = cleared ? rules().at("lesson_star_points").get<long long>() : 0;
     ojson star = game_state::star_points(s, base, points);
-    // {base} | {secondary base of each actor in a slot}; first-seen dedup order
     std::vector<long long> bases;
     bases.push_back(base);
     std::vector<Slot> slots = lesson_slots(party);
@@ -415,7 +400,6 @@ void finish_course(game_state::State& s, long long ident, const json& p, json& r
             ins["musicCourseMasterId"] = course.at("id_").get<long long>();
             s.insert("MusicCourse", ins);
         }
-        // master rewards apply once when a new certification grade is attained
         ojson things = ojson::array();
         for (const ojson& group : master_data::table("MusicCourseRewardGroupMaster")) {
             long long req = group.at("required_certification_grade").get<long long>();
@@ -443,7 +427,7 @@ void finish_course(game_state::State& s, long long ident, const json& p, json& r
 void finish_context(game_state::State& s, const json& context_row, const json& p, json& result) {
     std::string mode = context_row.at("mode").get<std::string>();
     gjson extra = context_row.at("extra");
-    if (!extra.is_object()) extra = gjson::object();  // python `... or {}`
+    if (!extra.is_object()) extra = gjson::object();
     if (mode == "course") {
         finish_course(s, context_row.at("masterId").get<long long>(), p, result);
         return;
@@ -463,4 +447,4 @@ void finish_context(game_state::State& s, const json& context_row, const json& p
     game_state::mission_progress(s, 3600, count);
 }
 
-}  // namespace progression
+}

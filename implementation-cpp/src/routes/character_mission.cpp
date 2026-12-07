@@ -12,16 +12,12 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/character_mission.py
-
 namespace routes {
 namespace {
 
-using ojson = nlohmann::ordered_json;  // master rows + wire results
-using rjson = nlohmann::json;          // db rows (camelCase columns)
+using ojson = nlohmann::ordered_json;
+using rjson = nlohmann::json;
 
-// claim every pending character-mission stage reward for one base and rank it up. star points
-// from a category are split evenly across that category's stages. returns a StarPointResult.
 ojson claim_star_rewards(game_state::State& s, long long base_master_id) {
     rjson* base = s.one("CharacterBase", rjson{{"characterBaseMasterId", base_master_id}});
     if (base == nullptr) throw game_state::Rejected();
@@ -31,7 +27,6 @@ ojson claim_star_rewards(game_state::State& s, long long base_master_id) {
     std::unordered_map<long long, const ojson*> categories;
     for (const ojson& x : master_data::table("CharacterMissionCategoryLevelMaster"))
         categories[x.at("id_").get<long long>()] = &x;
-    // sizes: how many stages each category spans across every mission
     std::unordered_map<long long, long long> sizes;
     for (const ojson& m : master_data::table("CharacterMissionMaster")) {
         const ojson& stages = m.at("stages");
@@ -72,7 +67,6 @@ ojson claim_star_rewards(game_state::State& s, long long base_master_id) {
         long long claimed = pending.front()->at("stage_order").get<long long>();
         for (const ojson* st : pending)
             claimed = std::max(claimed, st->at("stage_order").get<long long>());
-        // a completed category stays at its last stage until its next level unlocks
         const ojson* current = available.back();
         for (const ojson* st : available)
             if (st->at("stage_order").get<long long>() > claimed) {
@@ -139,7 +133,7 @@ ojson claim_star_rewards(game_state::State& s, long long base_master_id) {
     return result;
 }
 
-}  // namespace
+}
 
 void register_character_mission(httplib::Server& svr) {
     svr.Post("/api/CharacterMissions/checkInitializeMissions",
@@ -162,11 +156,10 @@ void register_character_mission(httplib::Server& svr) {
 
     svr.Post("/api/CharacterMissions/BulkReceiveAllMission",
              [](const httplib::Request& req, httplib::Response& res) {
-                 (void)pipeline::read_request(req);  // payload (unused)
+                 (void)pipeline::read_request(req);
                  try {
                      game_state::State s = game_state::transaction(req);
                      ojson results = ojson::array();
-                     // snapshot the base list: grant() may refetch CharacterBase mid-loop
                      std::vector<rjson> bases = s.rows("CharacterBase");
                      for (const rjson& base : bases) {
                          long long bid = base.at("characterBaseMasterId").get<long long>();
@@ -249,4 +242,4 @@ void register_character_mission(httplib::Server& svr) {
              });
 }
 
-}  // namespace routes
+}

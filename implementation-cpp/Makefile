@@ -1,20 +1,11 @@
-THEOS_DEVICE_IP ?= localhost
-THEOS_DEVICE_PORT ?= 2222
-TARGET := iphone:clang:16.5:11.0
+GD_ROOT = ..
+UTSK_OFFSETS_DIR = $(GD_ROOT)/offsets
 ARCHS = arm64
 
-include $(THEOS)/makefiles/common.mk
+GD_INCLUDES = -I$(GD_ROOT)/utsk-mod-framework/framework/src -Isrc -Isrc/generated -Iexternal -Iexternal/cpp-httplib -Iexternal/nlohmann -Iexternal/sqlite -Iexternal/tiny-AES-c -Iexternal/msgpack-cxx/include -Iexternal/miniz -Iexternal/lz4/lib -Iexternal/argon2/include -Iexternal/spookyhash/src -Iexternal/brotli/c/include -Iexternal/mbedtls/include -Iexternal/nghttp2/lib/includes
+GD_DEFS = -DCBC=1 -DECB=0 -DCTR=0 -DAES256=1 -DMSGPACK_NO_BOOST=1 -DSQLITE_ENABLE_MATH_FUNCTIONS=1 -DCPPHTTPLIB_USE_POLL=1 -DNGHTTP2_STATICLIB=1 -DHAVE_ARPA_INET_H=1 -DHAVE_NETINET_IN_H=1 -DMBEDTLS_NO_PLATFORM_ENTROPY -DMBEDTLS_ENTROPY_HARDWARE_ALT
 
-LIBRARY_NAME = libdreams
-
-COMMON_INCLUDES = -Isrc -Isrc/generated -Iexternal -Iexternal/cpp-httplib -Iexternal/nlohmann -Iexternal/sqlite -Iexternal/tiny-AES-c -Iexternal/msgpack-cxx/include -Iexternal/miniz -Iexternal/lz4/lib -Iexternal/argon2/include -Iexternal/spookyhash/src -Iexternal/jwtcrypto -Iexternal/miniyaml -Iexternal/brotli/c/include
-# AES256: crypto.cpp uses 256-bit asset ciphers; aes.c + crypto.cpp must agree on struct AES_ctx
-COMMON_DEFS = -DCBC=1 -DECB=0 -DCTR=0 -DAES256=1 -DMSGPACK_NO_BOOST=1 -DSQLITE_ENABLE_MATH_FUNCTIONS=1 -DCPPHTTPLIB_USE_POLL=1
-
-# src TUs are globbed recursively to mirror CMake's GLOB_RECURSE, so db.cpp,
-# routes.cpp and every new module TU are picked up as they are added
-DREAMS_SRC = $(shell find src -name '*.cpp' 2>/dev/null)
-DREAMS_EXTERNAL = \
+GD_EXTERNAL = \
 	external/sqlite/sqlite3.c \
 	external/tiny-AES-c/aes.c \
 	external/miniz/miniz.c \
@@ -26,17 +17,13 @@ DREAMS_EXTERNAL = \
 	external/argon2/src/blake2/blake2b.c \
 	external/argon2/src/ref.c \
 	external/spookyhash/src/SpookyV2.cpp \
-	external/jwtcrypto/jwtcrypto.cpp \
 	$(wildcard external/brotli/c/common/*.c) \
 	$(wildcard external/brotli/c/dec/*.c) \
-	$(wildcard external/brotli/c/enc/*.c)
+	$(wildcard external/brotli/c/enc/*.c) \
+	$(wildcard external/mbedtls/library/*.c) \
+	$(wildcard external/nghttp2/lib/*.c)
 
-libdreams_FILES = $(DREAMS_SRC) $(DREAMS_EXTERNAL)
-libdreams_CFLAGS = -fno-rtti -Wno-unused-function -Wno-error $(COMMON_INCLUDES) $(COMMON_DEFS)
-libdreams_CXXFLAGS = -std=c++17 -fno-rtti -Wno-unused-function -Wno-error $(COMMON_INCLUDES) $(COMMON_DEFS)
-libdreams_CCFLAGS = -std=c++17 -fno-rtti -Wno-unused-function -Wno-error $(COMMON_INCLUDES) $(COMMON_DEFS)
-libdreams_LDFLAGS =
-libdreams_FRAMEWORKS =
-libdreams_INSTALL_PATH = /usr/lib
+UTSK_FILES = $(shell find src $(GD_ROOT)/mods -name '*.cpp') $(GD_EXTERNAL)
+UTSK_CFLAGS = $(GD_INCLUDES) $(GD_DEFS)
 
-include $(THEOS_MAKE_PATH)/library.mk
+include $(GD_ROOT)/utsk-mod-framework/framework/Makefile

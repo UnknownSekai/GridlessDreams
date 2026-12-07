@@ -5,4 +5,4 @@ namespace routes {
 
 void register_character_mission(httplib::Server& svr);
 
-}  // namespace routes
+}

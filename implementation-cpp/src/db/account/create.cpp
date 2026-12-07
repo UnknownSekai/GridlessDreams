@@ -39,4 +39,4 @@ ExecutableQuery update_last_login(long long user_id, long long last_login_at) {
         user_id);
 }
 
-}  // namespace db::account
+}

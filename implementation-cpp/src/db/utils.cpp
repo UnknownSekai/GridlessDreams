@@ -8,4 +8,4 @@ std::string create_dsn(const std::string& host, int port, const std::string& dat
            std::to_string(port) + "/" + database;
 }
 
-}  // namespace db::utils
+}

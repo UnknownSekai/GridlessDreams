@@ -1,4 +1,4 @@
-#include "httplib_config.h"  // first: sets _WIN32_WINNT before anything else can
+#include "httplib_config.h"
 
 #include "helpers/user_data.h"
 
@@ -18,29 +18,20 @@
 #include "generated/wire_keys_generated.h"
 #include "unions.h"
 
-// ports helpers/user_data.py. the async app/conn params are dropped (one global db).
-// iso_to_timestamp / _conv's enum+DateTime branches live in the wire layer now: _to_array
-// only remaps a camelCase DB row onto the entity's field names (fn) and recurses into nested
-// model columns; wire::to_wire does the [Key(n)] positional encoding, zero-fill, enum->int,
-// DateTime micros->Timestamp at pack time.
-
 namespace user_data {
 
 namespace {
 
 using GetterFn = db::SelectQuery (*)(long long);
 
-// one resolved registry row: entity type, its union key, and the db.user getter
 struct RegEntry {
     std::string name;
     int key;
     GetterFn get;
 };
 
-// camelCase column -> its FieldSpec, per entity type
 using CamelMap = std::unordered_map<std::string, const wire::FieldSpec*>;
 
-// getattr(db_user, "get_<table>s"): every single-arg db.user getter by name
 const std::unordered_map<std::string, GetterFn>& getter_map() {
     static const std::unordered_map<std::string, GetterFn> m = {
         {"get_accessory_auto_sells", &db::user::get_accessory_auto_sells},
@@ -236,7 +227,6 @@ const std::unordered_map<std::string, GetterFn>& getter_map() {
     return m;
 }
 
-// python _camel: strip trailing _, split on _, keep first part, capitalize the rest
 std::string camel(const std::string& attr) {
     std::size_t end = attr.size();
     while (end > 0 && attr[end - 1] == '_') --end;
@@ -263,7 +253,6 @@ std::string camel(const std::string& attr) {
     return out;
 }
 
-// memoized camelCase->FieldSpec map for one entity type (_CAMELMAP)
 const CamelMap& camelmap(const std::string& type_name) {
     static std::mutex mtx;
     static std::unordered_map<std::string, CamelMap> cache;
@@ -275,24 +264,19 @@ const CamelMap& camelmap(const std::string& type_name) {
     if (m) {
         for (int i = 0; i < m->count; ++i) {
             const wire::FieldSpec& f = m->fields[i];
-            mapping[camel(f.fn)] = &f;  // last wins, like the python dict comprehension
+            mapping[camel(f.fn)] = &f;
         }
     }
-    if (type_name == "AuditionClear") mapping.erase("userId");  // drop account-id/user_id collision
+    if (type_name == "AuditionClear") mapping.erase("userId");
     auto res = cache.emplace(type_name, std::move(mapping));
     return res.first->second;
 }
 
-// python _conv: null passthrough, byte[] -> msgpack bin (a C# byte[] is a bin, not an
-// array of ints), model dicts recursed to field-name keys; enum/DateTime/prim deferred
-// to the wire layer
 wire::json conv(const char* base, bool is_array, const char* kind, const wire::json& v) {
     if (v.is_null()) return v;
     if (is_array) {
-        // a C# byte[] serializes as a MessagePack bin, not an array of integers; emit a
-        // json binary so the wire layer packs it as bin (python returns bytes(v) here)
         if (std::strcmp(base, "byte") == 0) {
-            if (!v.is_array()) return v;  // mirrors python's isinstance(v, (list, ...)) guard
+            if (!v.is_array()) return v;
             std::vector<std::uint8_t> bytes;
             bytes.reserve(v.size());
             for (const wire::json& x : v) bytes.push_back(static_cast<std::uint8_t>(x.get<long long>()));
@@ -307,7 +291,6 @@ wire::json conv(const char* base, bool is_array, const char* kind, const wire::j
     return v;
 }
 
-// entity type -> (unionKey, getter), for every entity with a union key, KEYS table, and getter
 const std::vector<RegEntry>& registry() {
     static const std::vector<RegEntry> reg = [] {
         std::vector<RegEntry> r;
@@ -343,7 +326,6 @@ std::string strip(const std::string& s) {
     return s.substr(b, e - b + 1);
 }
 
-// python _bearer: the raw token from the Authorization header, or none
 std::optional<std::string> bearer(const httplib::Request& request) {
     if (!request.has_header("Authorization")) return std::nullopt;
     std::string auth = request.get_header_value("Authorization");
@@ -354,7 +336,7 @@ std::optional<std::string> bearer(const httplib::Request& request) {
     return strip(auth);
 }
 
-}  // namespace
+}
 
 std::string _table(const std::string& type_name) {
     std::string out;
@@ -408,7 +390,7 @@ wire::json build_present(std::optional<long long> user_id,
         for (const db::json& row : rows) {
             if (spec.ids.has_value()) {
                 auto idit = row.find("id");
-                if (idit == row.end() || idit->is_null()) continue;  // data.get("id") -> None
+                if (idit == row.end() || idit->is_null()) continue;
                 long long rid = idit->get<long long>();
                 const std::vector<long long>& ids = *spec.ids;
                 if (std::find(ids.begin(), ids.end(), rid) == ids.end()) continue;
@@ -430,4 +412,4 @@ wire::json user_data(std::optional<long long> user_id) {
     return out;
 }
 
-}  // namespace user_data
+}

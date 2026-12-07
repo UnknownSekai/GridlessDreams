@@ -24,13 +24,11 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/shops.py
-
 namespace routes {
 namespace {
 
-using json = wire::json;       // ordered_json: master rows, shop-helper rows, wire results
-using rjson = nlohmann::json;  // db rows (camelCase columns)
+using json = wire::json;
+using rjson = nlohmann::json;
 
 template <typename J>
 long long get_ll(const J& obj, const char* key, long long def) {
@@ -65,9 +63,6 @@ long long _random_id() {
 
 long long _now() { return static_cast<long long>(std::time(nullptr)) * 1000000LL; }
 
-// a purchase that cannot go through, raised rather than returned so it unwinds the enclosing
-// db::transaction(). a purchase writes in stages (count the limit, charge, then grant) and a
-// plain return out of the transaction scope commits the partial write; throwing rolls it back.
 struct _Rejected {
     std::string code;
     explicit _Rejected(std::string c) : code(std::move(c)) {}
@@ -85,9 +80,6 @@ json present_from(std::optional<long long> user_id, const std::set<std::string>&
     return user_data::build_present(user_id, specs);
 }
 
-// run one exchange-shop purchase: count it against the cap, charge, grant. returns
-// (received_things, refreshed_entity_names), or throws _Rejected. ordered so nothing is granted
-// unless payment succeeded and nothing is charged unless the exchange limit had room.
 std::pair<std::vector<json>, std::set<std::string>> _exchange(long long user_id, const json& thing,
                                                               long long quantity, long long now) {
     std::optional<long long> limit = opt_ll(thing, "exchange_limit");
@@ -119,15 +111,10 @@ std::pair<std::vector<json>, std::set<std::string>> _exchange(long long user_id,
     return {received, refresh};
 }
 
-// the caller's current market, rolling a new one if the period turned over. returns
-// (MarketThing rows, refresh_times). the lineup is stored rather than regenerated per call, so a
-// reconnect shows the same 15 frames -- and so has_purchased survives.
 std::pair<std::vector<rjson>, long long> _market_state(long long user_id, long long now) {
     std::optional<rjson> rolled =
         db::user::roll_over_market(user_id, now, _random_id(), shops::market_reset(now));
     if (rolled.has_value()) {
-        // first look since 11:00 or 23:00 JST (or ever): fresh frames, purchases cleared, and the
-        // refresh count zeroed with them
         db::user::replace_market_things(user_id, shops::roll_market());
         return {db::fetch(db::user::get_market_things(user_id)), 0};
     }
@@ -144,8 +131,6 @@ json _market_result(const std::vector<rjson>& rows, long long refresh_times) {
         mt["frame_number"] = r.at("frameNumber").get<long long>();
         mt["market_frame_thing_master_id"] = r.at("marketFrameThingMasterId").get<long long>();
         mt["has_purchased"] = r.at("hasPurchased").get<bool>();
-        // required_jewel_for_refresh / discount_percent are nullable; leaving them unset lets the
-        // wire layer emit null, matching None
         std::optional<long long> dp = opt_ll(r, "discountPercent");
         if (dp.has_value()) mt["discount_percent"] = *dp;
         things.push_back(mt);
@@ -157,14 +142,11 @@ json _market_result(const std::vector<rjson>& rows, long long refresh_times) {
     return result;
 }
 
-// buy one rolled market frame. (received, refreshed), or throws _Rejected.
 std::pair<std::vector<json>, std::set<std::string>> _buy_market_frame(long long user_id,
                                                                       long long frame_number) {
     std::optional<rjson> claimed =
         db::fetchrow(db::user::purchase_market_thing(user_id, frame_number));
     if (!claimed.has_value()) {
-        // either no such frame, or somebody already bought it -- the UPDATE distinguishes neither,
-        // and both mean the same thing to the client
         throw _Rejected("AlreadyPurchased");
     }
 
@@ -194,10 +176,9 @@ std::pair<std::vector<json>, std::set<std::string>> _buy_market_frame(long long 
     return {received, refresh};
 }
 
-}  // namespace
+}
 
 void register_shops(httplib::Server& svr) {
-    // /api/Shops/ExchangeMarketThing/{number}
     svr.Post("/api/Shops/ExchangeMarketThing/:number",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long number = std::stoll(req.path_params.at("number"));
@@ -226,7 +207,6 @@ void register_shops(httplib::Server& svr) {
                                    present);
              });
 
-    // /api/Shops/ExchangeMarketThings
     svr.Post("/api/Shops/ExchangeMarketThings",
              [](const httplib::Request& req, httplib::Response& res) {
                  std::optional<long long> user_id = user_data::current_user_id(req);
@@ -236,7 +216,6 @@ void register_shops(httplib::Server& svr) {
                      return;
                  }
 
-                 // a bare list of frame numbers, e.g. [8, 9] -- confirmed by capture
                  std::vector<long long> frames;
                  if (payload.is_array())
                      for (const json& n : payload)
@@ -246,8 +225,6 @@ void register_shops(httplib::Server& svr) {
                  std::vector<json> received;
                  std::set<std::string> refresh;
                  try {
-                     // one transaction for the whole batch: if the third frame is unaffordable the
-                     // first two are rolled back too, rather than half-buying the request
                      auto tx = db::transaction();
                      for (long long number : frames) {
                          auto got = _buy_market_frame(*user_id, number);
@@ -266,12 +243,9 @@ void register_shops(httplib::Server& svr) {
                                    present);
              });
 
-    // /api/Shops/ExchangeMusic/{mMusicId}
     svr.Post("/api/Shops/ExchangeMusic/:mMusicId",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long m_music_id = std::stoll(req.path_params.at("mMusicId"));
-                 // only songs whose unlock condition is a store exchange (10) or a story unlock (11)
-                 // can be bought; a story-gated song requires all its story episodes read first
                  try {
                      game_state::State s = game_state::transaction(req);
                      const json* m = game_state::master("music_master", m_music_id);
@@ -318,18 +292,15 @@ void register_shops(httplib::Server& svr) {
                      pipeline::respond(res, "ReceivedThing", result, json::array(), s.present());
                  } catch (const game_state::Rejected&) {
                      json result;
-                     result["type"] = enums::ThingTypes::Item;  // ReceivedThing() default type
+                     result["type"] = enums::ThingTypes::Item;
                      pipeline::respond(res, "ReceivedThing", result);
                  }
              });
 
-    // /api/Shops/ExchangeMusicScore/{mLiveId}
     svr.Post("/api/Shops/ExchangeMusicScore/:mLiveId",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long m_live_id = std::stoll(req.path_params.at("mLiveId"));
                  std::optional<long long> user_id = user_data::current_user_id(req);
-                 // buys the Olivier chart of the song this live belongs to. only a chart the user has
-                 // already made Purchasable can be bought; the guard lives in release_music_olivier.
                  std::optional<long long> music_master_id = shops::live_music_master_id(m_live_id);
                  if (!user_id.has_value() || !music_master_id.has_value()) {
                      pipeline::respond(res, "BooleanResult", json::object());
@@ -343,7 +314,6 @@ void register_shops(httplib::Server& svr) {
                          *user_id, *music_master_id, enums::OlivierReleaseStatuses::Purchasable,
                          enums::OlivierReleaseStatuses::Released));
                      if (!released.has_value()) {
-                         // not owned, not yet purchasable, or already bought
                          throw _Rejected("InvalidRequest");
                      }
 
@@ -353,8 +323,6 @@ void register_shops(httplib::Server& svr) {
                      if (!spent.has_value()) throw _Rejected("NotEnoughThing");
                      spent_names = *spent;
 
-                     // the 20th Olivier bought opens every owned song's Stella; the whole Music list
-                     // is rebuilt below either way
                      music_unlock::apply_unlocks(*user_id);
                      tx.commit();
                  } catch (const _Rejected& rejected) {
@@ -371,7 +339,6 @@ void register_shops(httplib::Server& svr) {
                  pipeline::respond(res, "BooleanResult", result, json::array(), present);
              });
 
-    // /api/Shops/ExchangePermanentMarketThing/{PermanentMarketThingMasterid}
     svr.Post(
         "/api/Shops/ExchangePermanentMarketThing/:PermanentMarketThingMasterid",
         [](const httplib::Request& req, httplib::Response& res) {
@@ -385,8 +352,6 @@ void register_shops(httplib::Server& svr) {
                 quantity = std::stoll(req.get_param_value("quantity"));
 
             std::optional<long long> user_id = user_data::current_user_id(req);
-            // the route carries the same master id twice, in the path and the query; they agree in
-            // every capture, and the path segment is authoritative here
             std::optional<long long> master_id =
                 (path_master_id != 0) ? std::optional<long long>(path_master_id) : query_master_id;
             long long base = (quantity.has_value() && *quantity != 0) ? *quantity : 1;
@@ -442,7 +407,6 @@ void register_shops(httplib::Server& svr) {
             pipeline::respond(res, "ReceivedThing", result_array(received), json::array(), present);
         });
 
-    // /api/Shops/ExchangeShopThing/{mExchangeShopThingId}/{quantity}
     svr.Post(
         "/api/Shops/ExchangeShopThing/:mExchangeShopThingId/:quantity",
         [](const httplib::Request& req, httplib::Response& res) {
@@ -486,7 +450,6 @@ void register_shops(httplib::Server& svr) {
             pipeline::respond(res, "ReceivedThing", result_array(received), json::array(), present);
         });
 
-    // /api/Shops/ExchangeShopThings
     svr.Post("/api/Shops/ExchangeShopThings",
              [](const httplib::Request& req, httplib::Response& res) {
                  std::optional<long long> user_id = user_data::current_user_id(req);
@@ -537,7 +500,6 @@ void register_shops(httplib::Server& svr) {
                                    present);
              });
 
-    // /api/Shops/GetOrRefreshMarket
     svr.Post("/api/Shops/GetOrRefreshMarket",
              [](const httplib::Request& req, httplib::Response& res) {
                  std::optional<long long> user_id = user_data::current_user_id(req);
@@ -559,7 +521,6 @@ void register_shops(httplib::Server& svr) {
                  pipeline::respond(res, "MarketResult", _market_result(rows, refresh_times));
              });
 
-    // /api/Shops/Purchase
     svr.Post("/api/Shops/Purchase", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         json payload = pipeline::read_request(req, "PurchaseItemPayload");
@@ -587,7 +548,14 @@ void register_shops(httplib::Server& svr) {
         {
             auto tx = db::transaction();
             std::vector<things::ThingTriple> triples;
-            triples.emplace_back(enums::ThingTypes::Jewel, 0LL, get_ll(item, "give_paid_jewel", 0));
+            long long paid_jewel = get_ll(item, "give_paid_jewel", 0);
+            if (paid_jewel) triples.emplace_back(enums::ThingTypes::Jewel, 0LL, paid_jewel);
+            auto lineup = item.find("lineup");
+            if (lineup != item.end() && lineup->is_array()) {
+                for (const auto& thing : *lineup)
+                    triples.emplace_back(get_ll(thing, "thing_type", 0), get_ll(thing, "thing_id", 0),
+                                         get_ll(thing, "thing_quantity", 0));
+            }
             received = things::grant_things_consolidated(*user_id, triples);
             db::user::record_jewel_shop_purchase(*user_id, get_ll(item, "id_", 0), _random_id(),
                                                  std::nullopt);
@@ -604,7 +572,6 @@ void register_shops(httplib::Server& svr) {
         pipeline::respond(res, "ReceivedThing", result_array(received), json::array(), present);
     });
 
-    // /api/Shops/UpdateLastViewedAt
     svr.Post("/api/Shops/UpdateLastViewedAt",
              [](const httplib::Request& req, httplib::Response& res) {
                  std::optional<long long> user_id = user_data::current_user_id(req);
@@ -623,7 +590,6 @@ void register_shops(httplib::Server& svr) {
                  pipeline::respond(res, "BooleanResult", result, json::array(), present);
              });
 
-    // /api/Shops/RefreshMarketWithJewel
     svr.Post("/api/Shops/RefreshMarketWithJewel",
              [](const httplib::Request& req, httplib::Response& res) {
                  std::optional<long long> user_id = user_data::current_user_id(req);
@@ -637,16 +603,12 @@ void register_shops(httplib::Server& svr) {
                  long long refresh_times = 0;
                  try {
                      auto tx = db::transaction();
-                     // claim the refresh slot first: it both enforces the per-period ceiling and
-                     // tells us which step of the price curve this refresh is. charging first would
-                     // mean pricing off a count a concurrent refresh could move.
                      std::optional<rjson> claimed = db::user::consume_market_refresh(
                          *user_id, now, _random_id(), shops::market_reset(now),
                          shops::MARKET_MAX_REFRESHES);
                      if (!claimed.has_value()) throw _Rejected("RefreshLimitExceeded");
 
                      refresh_times = claimed->at("refreshTimes").get<long long>();
-                     // the claim already counted this one, so the price is the step it just took
                      std::optional<long long> price = shops::refresh_cost(refresh_times - 1);
                      std::optional<std::set<std::string>> spent =
                          shops::charge(*user_id, enums::ThingTypes::Jewel, 0, price.value_or(0));
@@ -666,7 +628,6 @@ void register_shops(httplib::Server& svr) {
                                    json::array(), present);
              });
 
-    // /api/Shops/ViewPage
     svr.Post("/api/Shops/ViewPage", [](const httplib::Request&, httplib::Response& res) {
         // TODO: unimplemented. returns ConvertedThingResult[], but nothing in master data says what
         // triggers a conversion -- an empty list is the safe stand-in. blocked on a capture.
@@ -674,4 +635,4 @@ void register_shops(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

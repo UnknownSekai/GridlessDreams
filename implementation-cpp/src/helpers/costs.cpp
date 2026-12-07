@@ -56,4 +56,4 @@ bool pay_coin(long long user_id, long long amount) {
     return true;
 }
 
-}  // namespace costs
+}

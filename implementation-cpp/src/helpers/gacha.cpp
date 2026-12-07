@@ -8,28 +8,21 @@
 #include "generated/enums_generated.h"
 #include "master_data.h"
 
-// ports helpers/gacha.py; see that file for the derivation of every rate rule. per-rarity rates
-// are server-side config (_RATES, only gacha_type=Pickup verified); everything else derives from
-// GachaMaster + the Character/Poster master a thing points at. displayed probabilities are ceiled
-// to 7 decimals, not rounded.
-
 namespace gacha {
 
 namespace {
 
-constexpr long long kDugong = 140000;    // generic character talent-bloom item
-constexpr long long kDaiPiece = 40;      // a Rare4 dupe also pays its own ActorDaiPiece
-constexpr long long kPiecePickup = 400;  // Rare4 pickup rides along with this many pieces
+constexpr long long kDugong = 140000;
+constexpr long long kDaiPiece = 40;
+constexpr long long kPiecePickup = 400;
 constexpr long long kPieceRegular = 100;
 
-// one pool's per-rarity totals plus the flat per-item rate a pickup gets out of its rarity's total
 struct Rates {
     std::map<long long, double> normal;
     std::map<long long, double> fixed;
     double pickup;
 };
 
-// (gacha_type, card_type) -> rates. ONLY gacha_type=Pickup is verified (gachas 1161 and 2519).
 const std::map<std::pair<long long, long long>, Rates>& rates_table() {
     static const std::map<std::pair<long long, long long>, Rates> t = [] {
         std::map<std::pair<long long, long long>, Rates> m;
@@ -42,7 +35,6 @@ const std::map<std::pair<long long, long long>, Rates>& rates_table() {
     return t;
 }
 
-// rarity -> GachaEmissionFlags bit. characters run Rare2/3/4, posters R/SR/SSR.
 const std::map<long long, long long>& character_bits() {
     static const std::map<long long, long long> m = {
         {enums::CharacterRarities::Rare2, enums::GachaEmissionFlags::Rare2},
@@ -60,7 +52,6 @@ const std::map<long long, long long>& poster_bits() {
     return m;
 }
 
-// rarity -> dugong amount a convertible character dupe pays
 const std::map<long long, long long>& character_dupe() {
     static const std::map<long long, long long> m = {
         {enums::CharacterRarities::Rare2, 1},
@@ -69,7 +60,6 @@ const std::map<long long, long long>& character_dupe() {
     };
     return m;
 }
-// rarity -> (frame item id, quantity) a poster dupe pays
 const std::map<long long, std::pair<long long, long long>>& poster_dupe() {
     static const std::map<long long, std::pair<long long, long long>> m = {
         {enums::PossessionRarities::R, {130063, 5}},
@@ -79,7 +69,6 @@ const std::map<long long, std::pair<long long, long long>>& poster_dupe() {
     return m;
 }
 
-// {id_: row} over GachaMaster, built once (python _BY_ID)
 const std::unordered_map<long long, const json*>& by_id() {
     static const std::unordered_map<long long, const json*> m = [] {
         std::unordered_map<long long, const json*> r;
@@ -88,7 +77,6 @@ const std::unordered_map<long long, const json*>& by_id() {
     }();
     return m;
 }
-// {id_: row} over CharacterMaster, built once (python _CHARACTERS)
 const std::unordered_map<long long, const json*>& characters() {
     static const std::unordered_map<long long, const json*> m = [] {
         std::unordered_map<long long, const json*> r;
@@ -97,7 +85,6 @@ const std::unordered_map<long long, const json*>& characters() {
     }();
     return m;
 }
-// {id_: row} over PosterMaster, built once (python _POSTERS)
 const std::unordered_map<long long, const json*>& posters() {
     static const std::unordered_map<long long, const json*> m = [] {
         std::unordered_map<long long, const json*> r;
@@ -106,7 +93,6 @@ const std::unordered_map<long long, const json*>& posters() {
     }();
     return m;
 }
-// {character_master_id: item_master_id} for a given TalentBloom item type, built once
 const std::unordered_map<long long, long long>& piece_index(long long talent_bloom_item_type) {
     static const std::unordered_map<long long, long long> dai = [] {
         std::unordered_map<long long, long long> r;
@@ -125,11 +111,8 @@ const std::unordered_map<long long, long long>& piece_index(long long talent_blo
     return talent_bloom_item_type == enums::TalentBloomItemTypes::ActorDaiPiece ? dai : piece;
 }
 
-// displayed probabilities are ceiled at 7dp, not rounded -- e.g. 0.82/21 is 0.0390476190... and the
-// client is told 0.0390477. 1e7 == 10 ** 7.
 double ceil7(double value) { return std::ceil(value * 1e7) / 1e7; }
 
-// the rate entry for a banner, or null: its own (gacha_type, card_type), else the Pickup fallback
 const Rates* rates_for(const json& gacha) {
     long long card = gacha.at("card_type").get<long long>();
     const auto& table = rates_table();
@@ -139,7 +122,6 @@ const Rates* rates_for(const json& gacha) {
     return it2 != table.end() ? &it2->second : nullptr;
 }
 
-// the rarity of the Character/Poster a thing points at, or nullopt if unknown
 std::optional<long long> rarity_of(const json& gacha, const json& thing) {
     const auto& lookup = gacha.at("card_type").get<long long>() == enums::GachaCardTypes::Character
                              ? characters()
@@ -154,8 +136,6 @@ bool has_pickup(const json& thing) {
     return it != thing.end() && !it->is_null();
 }
 
-// one pool's per-item probabilities: pickups take the flat rate, everything else of that rarity
-// splits the remainder evenly. rarities at 0 contribute no items at all.
 std::vector<json> pool(const json& gacha, const std::map<long long, double>& totals, double pickup_rate) {
     std::map<long long, std::vector<const json*>> by_rarity;
     auto tit = gacha.find("things");
@@ -196,7 +176,6 @@ std::vector<json> pool(const json& gacha, const std::map<long long, double>& tot
 
 long long now_utc() { return static_cast<long long>(std::time(nullptr)); }
 
-// Howard Hinnant's days-from-civil (days relative to 1970-01-01)
 long long days_from_civil(long long y, unsigned m, unsigned d) {
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -206,8 +185,6 @@ long long days_from_civil(long long y, unsigned m, unsigned d) {
     return era * 146097 + static_cast<long long>(doe) - 719468;
 }
 
-// epoch seconds of an iso-8601 string; mirrors datetime.fromisoformat (naive -> utc, Z == +00:00).
-// false for anything not a valid date(+time), so active_gacha_ids reads it as "skip this banner".
 bool iso_epoch_seconds(const std::string& s, long long& out) {
     size_t i = 0, n = s.size();
     auto read = [&](int len, int& v) -> bool {
@@ -228,7 +205,7 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     int hh = 0, mm = 0, ss = 0;
     long long tz = 0;
     if (i < n) {
-        ++i;  // date/time separator
+        ++i;
         if (!read(2, hh)) return false;
         if (i >= n || s[i] != ':') return false;
         ++i;
@@ -269,13 +246,12 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     return true;
 }
 
-// the module default rng (python global `random`); per-thread so concurrent rolls never race
 std::mt19937_64& default_engine() {
     static thread_local std::mt19937_64 eng{std::random_device{}()};
     return eng;
 }
 
-}  // namespace
+}
 
 std::optional<Lineup> lineup(long long gacha_master_id) {
     const auto& idx = by_id();
@@ -287,7 +263,7 @@ std::optional<Lineup> lineup(long long gacha_master_id) {
 
     auto to_probs = [](const std::map<long long, double>& totals) {
         std::vector<json> v;
-        for (const auto& kv : totals) {  // std::map ascending by rarity == sorted(totals.items())
+        for (const auto& kv : totals) {
             json p = json::object();
             p["rarity"] = kv.first;
             p["probability"] = kv.second;
@@ -348,7 +324,7 @@ std::vector<json> roll_prizes(const json& gacha, const json& detail, std::mt1993
 
     std::mt19937_64& engine = rng != nullptr ? *rng : default_engine();
     auto draw = [&](const std::vector<json>& items) -> json {
-        if (items.empty()) return json(nullptr);  // python raises on an empty pool; never happens live
+        if (items.empty()) return json(nullptr);
         std::vector<double> cum;
         cum.reserve(items.size());
         double acc = 0.0;
@@ -359,7 +335,6 @@ std::vector<json> roll_prizes(const json& gacha, const json& detail, std::mt1993
         double total = cum.back();
         std::uniform_real_distribution<double> dist(0.0, 1.0);
         double x = dist(engine) * total;
-        // bisect_right(cum, x, 0, hi) with hi = n - 1
         size_t hi = items.size() - 1;
         size_t idx = static_cast<size_t>(std::upper_bound(cum.begin(), cum.begin() + hi, x) - cum.begin());
         return *things.at(items[idx].at("id_").get<long long>());
@@ -494,4 +469,4 @@ std::vector<json> roll_limits(long long gacha_master_id, const std::map<long lon
     return out;
 }
 
-}  // namespace gacha
+}

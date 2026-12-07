@@ -9,20 +9,12 @@
 #include "db/user.h"
 #include "master_data.h"
 
-// ports helpers/music_unlock.py; see that file for the reasoning behind each release rule.
-// master rows are ordered_json keyed by field name (LiveMaster: id_, difficulty,
-// music_master_id, level, unlock_condition, unlock_value). DB rows are nlohmann::json keyed
-// by the camelCase column name. the async conn/app params are dropped for the global db
-// engine; ensure_default_music runs under db::transaction() (the pg_advisory lock is dropped,
-// transaction() already serializes writers).
-
 namespace music_unlock {
 
 namespace {
 
-using mjson = nlohmann::ordered_json;  // master-data row
+using mjson = nlohmann::ordered_json;
 
-// _BY_ID / _BY_MUSIC, built once from cache.live_master
 struct Index {
     std::map<long long, const mjson*> by_id;
     std::map<long long, std::map<long long, const mjson*>> by_music;
@@ -65,7 +57,7 @@ bool stella_open_by_default(long long music_master_id) {
            stella->at("unlock_condition").get<long long>() == enums::LiveUnlockConditionTypes::None_;
 }
 
-}  // namespace
+}
 
 bool affects_unlocks(long long live_master_id) {
     const mjson* lm = live_master(live_master_id);
@@ -121,7 +113,7 @@ MusicProgress::MusicProgress(const std::vector<nlohmann::json>& lives,
 
 bool MusicProgress::stella_released(long long music_master_id, bool is_possession,
                                     bool stored) const {
-    if (stored) return true;  // sticky once released
+    if (stored) return true;
     if (is_possession && (all_stella || stella_open_by_default(music_master_id))) return true;
     return stella_unlock.has_value() && music_master_id == *stella_unlock;
 }
@@ -129,8 +121,8 @@ bool MusicProgress::stella_released(long long music_master_id, bool is_possessio
 long long MusicProgress::olivier_status(long long music_master_id, long long stored,
                                         bool stella_released) const {
     if (stored == enums::OlivierReleaseStatuses::Released)
-        return enums::OlivierReleaseStatuses::Released;  // purchased -> sticky across rerates
-    if (!stella_released) return enums::OlivierReleaseStatuses::None_;  // never ahead of Stella
+        return enums::OlivierReleaseStatuses::Released;
+    if (!stella_released) return enums::OlivierReleaseStatuses::None_;
     const mjson* olivier = chart(music_master_id, enums::MusicDifficulties::Olivier);
     if (olivier == nullptr) return enums::OlivierReleaseStatuses::None_;
     if (olivier->at("level").get<long long>() <= max_cleared_olivier_level)
@@ -212,7 +204,7 @@ void ensure_default_music(std::optional<long long> user_id) {
     bool have_sql = false;
     std::vector<std::vector<db::json>> args_seq;
     long long offset = 0;
-    for (long long music_master_id : missing) {  // std::set iterates sorted, as python's sorted()
+    for (long long music_master_id : missing) {
         bool stella = progress.stella_released(music_master_id, true, false);
         wire::json row;
         row["id"] = next_id + offset;
@@ -223,7 +215,7 @@ void ensure_default_music(std::optional<long long> user_id) {
             progress.olivier_status(music_master_id, enums::OlivierReleaseStatuses::None_, stella);
         row["isPossession"] = true;
         db::ExecutableQuery query = db::user::upsert_music(*user_id, row);
-        sql = query.sql;  // identical for every row
+        sql = query.sql;
         have_sql = true;
         args_seq.push_back(query.args);
         ++offset;
@@ -232,4 +224,4 @@ void ensure_default_music(std::optional<long long> user_id) {
     tx.commit();
 }
 
-}  // namespace music_unlock
+}

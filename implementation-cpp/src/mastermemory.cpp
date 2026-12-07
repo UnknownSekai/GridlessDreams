@@ -14,7 +14,7 @@ namespace {
 std::string pack_uint(uint64_t n) {
     msgpack::sbuffer b;
     msgpack::packer<msgpack::sbuffer> pk(&b);
-    pk.pack(n);  // minimal-width unsigned, matches python msgpack.packb(len)
+    pk.pack(n);
     return std::string(b.data(), b.size());
 }
 
@@ -33,7 +33,7 @@ std::string make_blob(const std::string& raw) {
     return std::string(eb.data(), eb.size());
 }
 
-}  // namespace
+}
 
 std::string pack(const std::map<std::string, std::string>& tables) {
     struct Entry {
@@ -44,7 +44,7 @@ std::string pack(const std::map<std::string, std::string>& tables) {
     std::vector<Entry> entries;
     entries.reserve(tables.size());
     uint64_t offset = 0;
-    for (const auto& kv : tables) {  // std::map iterates in sorted key order == python sorted()
+    for (const auto& kv : tables) {
         std::string blob = make_blob(kv.second);
         uint64_t bsz = static_cast<uint64_t>(blob.size());
         entries.push_back({&kv.first, std::move(blob), offset});
@@ -73,7 +73,7 @@ std::map<std::string, std::string> unpack(const std::string& db) {
     msgpack::object_handle hh = msgpack::unpack(db.data(), db.size(), off);
     const msgpack::object& header = hh.get();
     if (header.type != msgpack::type::MAP) return out;
-    size_t base = off;  // data region begins right after the header map
+    size_t base = off;
 
     for (uint32_t i = 0; i < header.via.map.size; ++i) {
         const msgpack::object& k = header.via.map.ptr[i].key;
@@ -108,4 +108,4 @@ std::map<std::string, std::string> unpack(const std::string& db) {
     return out;
 }
 
-}  // namespace mastermemory
+}

@@ -9,8 +9,6 @@
 #include "generated/enums_generated.h"
 #include "master_data.h"
 
-// ports helpers/live_rate.py; see that file for the reasoning behind each curve rule
-
 namespace live_rate {
 
 namespace {
@@ -19,7 +17,6 @@ using json = nlohmann::ordered_json;
 
 constexpr int kTopN = 30;
 
-// achievement-rate -> adjustment breakpoints, highest first; linearly interpolated between
 struct Adjustment {
     double rate;
     double adj;
@@ -36,7 +33,6 @@ const std::array<Adjustment, 9> kAdjustments = {{
     {97.50, -1.00},
 }};
 
-// {id_: row} over LiveMaster, built once; last duplicate id wins (mirrors the dict comp)
 const std::unordered_map<long long, const json*>& by_id() {
     static const std::unordered_map<long long, const json*> m = [] {
         std::unordered_map<long long, const json*> r;
@@ -47,7 +43,6 @@ const std::unordered_map<long long, const json*>& by_id() {
     return m;
 }
 
-// {id_: row} over MusicMaster, built once
 const std::unordered_map<long long, const json*>& music_by_id() {
     static const std::unordered_map<long long, const json*> m = [] {
         std::unordered_map<long long, const json*> r;
@@ -58,8 +53,6 @@ const std::unordered_map<long long, const json*>& music_by_id() {
     return m;
 }
 
-// the chart if it participates in live rate -- Stella-or-lower difficulty and not a
-// long-version song -- else nullptr
 const json* rated_chart(long long live_master_id) {
     const auto& ids = by_id();
     auto it = ids.find(live_master_id);
@@ -73,7 +66,6 @@ const json* rated_chart(long long live_master_id) {
 }
 
 double adjustment(double rate) {
-    // piecewise-LINEAR interpolation between the breakpoints (not a step function)
     if (rate >= kAdjustments[0].rate) return kAdjustments[0].adj;
     if (rate <= kAdjustments.back().rate) return kAdjustments.back().adj;
     for (std::size_t i = 0; i + 1 < kAdjustments.size(); ++i) {
@@ -85,9 +77,6 @@ double adjustment(double rate) {
     return kAdjustments.back().adj;
 }
 
-// --- Olivier star badge (SpRate) ---------------------------------------------------------
-
-// base points, highest achievement-rate threshold first; columns are star1..star10
 struct SpBase {
     double threshold;
     std::array<int, 10> points;
@@ -120,14 +109,13 @@ const std::array<SpBase, 25> kSpRateBase = {{
     {80.00, {5, 6, 7, 8, 9, 10, 11, 12, 13, 14}},
 }};
 
-// loss-count (notes judged below PERFECT*) thresholds, +1 for each the play is at or under
 const std::array<int, 5> kSpRateLossThresholds = {10, 30, 50, 75, 100};
 
 int sp_rate_base(int stella_lv, double rate) {
     for (const SpBase& b : kSpRateBase) {
         if (rate >= b.threshold) return b.points[stella_lv - 1];
     }
-    return 0;  // below the lowest bracket earns no base points
+    return 0;
 }
 
 int sp_rate_bonus(int clear_lamp, int loss_count) {
@@ -141,10 +129,9 @@ int sp_rate_bonus(int clear_lamp, int loss_count) {
     return bonus;
 }
 
-}  // namespace
+}
 
 double live_rate(int level, double rate) {
-    // TRUNCATED to 2dp, not rounded
     return std::floor((level + adjustment(rate)) * 100.0) / 100.0;
 }
 
@@ -157,19 +144,18 @@ std::optional<double> chart_live_rate(long long live_master_id, double rate) {
 double total_of_live_rates(const std::vector<double>& rates) {
     std::vector<double> vals;
     for (double r : rates)
-        if (r != 0.0) vals.push_back(r);  // python `if r`: None / 0 contribute nothing
+        if (r != 0.0) vals.push_back(r);
     std::sort(vals.begin(), vals.end(), std::greater<double>());
     double sum = 0.0;
     std::size_t n = std::min<std::size_t>(vals.size(), kTopN);
     for (std::size_t i = 0; i < n; ++i) sum += vals[i];
-    // python round(x, 2): nearest 0.01, ties to even
     return std::nearbyint(sum * 100.0) / 100.0;
 }
 
 double total_rate(const std::vector<std::pair<long long, double>>& pairs) {
     std::vector<double> rates;
     for (const auto& [mid, rate] : pairs)
-        rates.push_back(chart_live_rate(mid, rate).value_or(0.0));  // none -> 0, filtered below
+        rates.push_back(chart_live_rate(mid, rate).value_or(0.0));
     return total_of_live_rates(rates);
 }
 
@@ -194,4 +180,4 @@ std::optional<int> olivier_sp_rate_points(long long live_master_id, double rate,
     return sp_rate_base(stella_lv, rate) + sp_rate_bonus(clear_lamp, loss_count);
 }
 
-}  // namespace live_rate
+}

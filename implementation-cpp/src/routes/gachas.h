@@ -5,4 +5,4 @@ namespace routes {
 
 void register_gachas(httplib::Server& svr);
 
-}  // namespace routes
+}

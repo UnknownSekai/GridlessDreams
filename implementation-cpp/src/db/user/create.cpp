@@ -8,12 +8,11 @@ namespace db {
 namespace user {
 
 namespace {
-// row.get(k): the column value, or null when absent (binds as NULL), as in Python
 json row_get(const wire::json& row, const char* key) {
     auto it = row.find(key);
     return it != row.end() ? json(*it) : json(nullptr);
 }
-}  // namespace
+}
 
 ExecutableQuery update_user_tutorial_status(long long user_id, long long status) {
     return ExecutableQuery(
@@ -283,7 +282,6 @@ ExecutableQuery upsert_item(long long user_id, const wire::json& row) {
 
 std::string increment_item_stock(long long user_id, long long item_master_id,
                                  long long delta) {
-    // data-modifying CTE -> composite: add to stock; if no row changed, insert it
     ExecutableQuery update_q("UPDATE \"item\" SET \"stock\" = \"stock\" + $3 WHERE \"userId\" = $1 AND \"itemMasterId\" = $2",
                             user_id, item_master_id, delta);
     ExecutableQuery insert_q("INSERT INTO \"item\" (\"userId\", \"id\", \"itemMasterId\", \"stock\") SELECT $1, $2, $2, $3",
@@ -293,7 +291,6 @@ std::string increment_item_stock(long long user_id, long long item_master_id,
 
 std::string increment_item_stocks(
     long long user_id, const std::vector<std::pair<long long, long long>>& items) {
-    // data-modifying CTE -> composite: add to existing items, then insert the new ones
     std::string values;
     std::vector<json> args;
     args.push_back(json(user_id));
@@ -669,7 +666,6 @@ ExecutableQuery upsert_game_hint(long long user_id, const wire::json& row) {
 }
 
 std::string mark_game_hint_read(long long user_id, long long page_category) {
-    // data-modifying CTE -> composite: mark read; if no row changed, insert (id = category)
     ExecutableQuery update_q("UPDATE \"game_hint\" SET \"hasAlreadyRead\" = true WHERE \"userId\" = $1 AND \"pageCategory\" = $2",
                             user_id, page_category);
     ExecutableQuery insert_q("INSERT INTO \"game_hint\" (\"userId\", \"id\", \"pageCategory\", \"hasAlreadyRead\") SELECT $1, $2, $2, true",
@@ -1118,7 +1114,6 @@ ExecutableQuery upsert_connect_with_password(long long user_id, const wire::json
     q.args.push_back(json(user_id));
     for (const char* k : cols) {
         json v = row_get(row, k);
-        // confirmationExpiresAt is NOT NULL: default a missing value to 0, not NULL
         if (std::string(k) == "confirmationExpiresAt" && v.is_null()) v = json(0);
         q.args.push_back(v);
     }
@@ -1801,5 +1796,5 @@ ExecutableQuery upsert_event_camp(long long user_id, const wire::json& row) {
     return q;
 }
 
-}  // namespace user
-}  // namespace db
+}
+}

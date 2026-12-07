@@ -1,5 +1,4 @@
 #pragma once
-// Generated from server-of-dreams models/enums.py. Do not edit by hand.
 namespace enums {
 namespace AccountDeletionErrorTypes {
   constexpr long long None_ = 0LL;
@@ -1273,4 +1272,4 @@ namespace SpineSizes {
   constexpr long long Middle = 2LL;
   constexpr long long Large = 3LL;
 }
-}  // namespace enums
+}

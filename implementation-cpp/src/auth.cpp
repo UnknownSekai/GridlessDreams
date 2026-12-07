@@ -20,18 +20,15 @@ namespace {
 
 constexpr const char* JWT_ISS = "server-of-dreams";
 constexpr const char* JWT_AUD = "github.com/UnknownSekai/server-of-dreams";
-constexpr long long TOKEN_TTL = 3600;    // register token
-constexpr long long SESSION_TTL = 86400; // authenticated session token
+constexpr long long TOKEN_TTL = 3600;
+constexpr long long SESSION_TTL = 86400;
 
 std::string secret() { return config::get_str("jwt_secret"); }
 
-// {"typ":"JWT","alg":"HS256"} serialized with PyJWT's sort_headers=True -> sorted keys
 std::string header_segment() {
     return jwtcrypto::base64url_encode(std::string("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"));
 }
 
-// jwt.encode(claims, secret, algorithm="HS256"): compact json (insertion order),
-// ensure_ascii like python json.dumps, then HS256 over header.payload
 std::string encode_hs256(const wire::json& claims) {
     std::string head = header_segment();
     std::string body = jwtcrypto::base64url_encode(claims.dump(-1, ' ', true));
@@ -40,7 +37,6 @@ std::string encode_hs256(const wire::json& claims) {
     return signing_input + "." + jwtcrypto::base64url_encode(mac.data(), mac.size());
 }
 
-// JST (UTC+9); roll back to the previous day before 05:00; format fixed at 05:00:00
 std::string login_day() {
     std::time_t jst = std::time(nullptr) + 9 * 3600;
     std::tm tmv = *std::gmtime(&jst);
@@ -53,7 +49,6 @@ std::string login_day() {
     return std::string(buf);
 }
 
-// secrets.token_urlsafe(nbytes): base64url of nbytes random bytes, no padding
 std::string token_urlsafe(size_t nbytes) {
     std::random_device rd;
     std::vector<uint8_t> bytes(nbytes);
@@ -61,7 +56,6 @@ std::string token_urlsafe(size_t nbytes) {
     return jwtcrypto::base64url_encode(bytes.data(), bytes.size());
 }
 
-// GameVersions enum member name (used verbatim in the session token pf/gv claims)
 std::string game_version_name(long long v) {
     switch (v) {
         case 1: return "AppStore";
@@ -70,7 +64,6 @@ std::string game_version_name(long long v) {
     }
 }
 
-// _new_user_id: fetch nextval('user_id_seq') AS value
 long long new_user_id() {
     auto row = db::fetchrow(db::account::next_user_id());
     if (!row) throw std::runtime_error("could not allocate a user id");
@@ -82,7 +75,7 @@ long long int_claim(const wire::json& v) {
     return v.get<long long>();
 }
 
-}  // namespace
+}
 
 std::string make_jwt(long long user_id) {
     long long now = static_cast<long long>(std::time(nullptr));
@@ -149,12 +142,10 @@ std::optional<long long> decode_jwt(const std::string& token, bool verify_exp) {
             static_cast<double>(int_claim(claims["exp"])) <= now)
             return std::nullopt;
 
-        // iss
         if (!claims.contains("iss")) return std::nullopt;
         if (!claims["iss"].is_string() || claims["iss"].get<std::string>() != JWT_ISS)
             return std::nullopt;
 
-        // aud (audience=JWT_AUD, non-strict)
         if (!claims.contains("aud") || claims["aud"].is_null()) return std::nullopt;
         const wire::json& aud = claims["aud"];
         std::vector<std::string> aud_claims;
@@ -191,7 +182,6 @@ wire::json register_(const wire::json& payload) {
         long long user_id = new_user_id();
         token = make_jwt(user_id);
         long long now = static_cast<long long>(std::time(nullptr));
-        // lastLoginAt=0 marks "never logged in" so the first Login can emit the full present
         db::execute(db::account::create_account(user_id, token_urlsafe(24), "Android", now, 0));
         db::execute(db::account::add_hash_user_id(user_hash::hash_id(user_id), user_id));
         db::execute(db::account::update_account_token(user_id, token));
@@ -205,7 +195,6 @@ wire::json register_(const wire::json& payload) {
 }
 
 wire::json authenticate(const wire::json& payload) {
-    // the login_token is a token we issued earlier; accept it even if expired
     std::string login_token;
     if (payload.contains("login_token") && payload["login_token"].is_string())
         login_token = payload["login_token"].get<std::string>();
@@ -223,9 +212,20 @@ wire::json authenticate(const wire::json& payload) {
     std::string platform = game_version_name(gv);
     std::string token = make_session_jwt(*user_id, platform);
     long long ban_level = 0;
-    auto account = db::fetchrow(db::account::get_account_by_id(*user_id));
-    if (account) ban_level = account->at("banLevel").get<long long>();
-    db::execute(db::account::update_account_token(*user_id, token));
+    {
+        auto tx = db::transaction();
+        auto account = db::fetchrow(db::account::get_account_by_id(*user_id));
+        if (!account) {
+            long long now = static_cast<long long>(std::time(nullptr));
+            db::execute(db::account::create_account(*user_id, token_urlsafe(24), platform, now, 0));
+            db::execute(db::account::add_hash_user_id(user_hash::hash_id(*user_id), *user_id));
+            db::defaults::create_default_user_data(*user_id, "");
+            account = db::fetchrow(db::account::get_account_by_id(*user_id));
+        }
+        if (account) ban_level = account->at("banLevel").get<long long>();
+        db::execute(db::account::update_account_token(*user_id, token));
+        tx.commit();
+    }
 
     wire::json r;
     r["token"] = token;
@@ -234,7 +234,7 @@ wire::json authenticate(const wire::json& payload) {
     return r;
 }
 
-wire::json login(const wire::json& /*payload*/) {
+wire::json login(const wire::json& ) {
     wire::json r;
     r["invalided_star_passes"] = wire::json::array();
     r["login_pass_notification"] = 0;
@@ -246,4 +246,4 @@ wire::json login(const wire::json& /*payload*/) {
     return r;
 }
 
-}  // namespace auth
+}

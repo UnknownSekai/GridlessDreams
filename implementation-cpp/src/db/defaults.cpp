@@ -18,25 +18,19 @@
 #include "user_hash.h"
 #include "wire.h"
 
-// seed a brand-new account's default data (ports db/defaults.py). default_account.json holds a
-// fresh account's initial entities as camelCase DB rows with no identity baked in; each row is
-// replayed through the matching db::user upsert_* builder for the new userId.
-
 namespace db::defaults {
 
 namespace {
 
 using UpsertFn = ExecutableQuery (*)(long long, const wire::json&);
 
-// entities that are 1:1 with the account -- their id is the userId
 const std::unordered_set<std::string> ACCOUNT_ENTITIES = {
     "User",       "UserProfile", "HomeDisplayPreference", "UserPreference",
     "UserBonus",  "Currency",    "Restriction",           "Notification",
 };
 
-constexpr long long INBOX_TTL_MICROS = 30LL * 86400 * 1000000;  // claimable for 30 days
+constexpr long long INBOX_TTL_MICROS = 30LL * 86400 * 1000000;
 
-// getattr(db_user, f"upsert_{table}", None): the whole db.user upsert namespace keyed by table
 const std::unordered_map<std::string, UpsertFn> UPSERTS = {
     {"user", &user::upsert_user},
     {"user_profile", &user::upsert_user_profile},
@@ -225,14 +219,12 @@ const std::unordered_map<std::string, UpsertFn> UPSERTS = {
     {"event_camp", &user::upsert_event_camp},
 };
 
-// initial entities of a fresh account; loaded once, mirroring the module-level _SEED
 const wire::json& seed() {
     static const wire::json data =
         wire::json::parse(platform::read_file("db/default_account.json"));
     return data;
 }
 
-// re.sub(r"(?<!^)(?=[A-Z])", "_", type_name).lower(): insert "_" before each non-leading capital
 std::string table_name(const std::string& type_name) {
     std::string out;
     for (std::size_t i = 0; i < type_name.size(); ++i) {
@@ -248,7 +240,6 @@ std::mt19937& rng() {
     return gen;
 }
 
-// "".join(random.choices(ascii_uppercase + digits, k=10))
 std::string invitation_code() {
     static const std::string alphabet =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -265,15 +256,15 @@ long long now_micros() {
         .count();
 }
 
-}  // namespace
+}
 
 void create_default_user_data(long long user_id, const std::string& name) {
-    const long long now = now_micros();  // epoch microseconds
+    const long long now = now_micros();
     for (auto it = seed().begin(); it != seed().end(); ++it) {
         const std::string& type_name = it.key();
         const wire::json& rows = it.value();
         auto found = UPSERTS.find(table_name(type_name));
-        if (found == UPSERTS.end()) continue;  // entity has no table yet (e.g. PartySlot)
+        if (found == UPSERTS.end()) continue;
         UpsertFn upsert = found->second;
         std::string sql;
         bool have_sql = false;
@@ -283,8 +274,8 @@ void create_default_user_data(long long user_id, const std::string& name) {
             if (ACCOUNT_ENTITIES.count(type_name)) row["id"] = user_id;
             if (type_name == "User") {
                 row["hashUserId"] = user_hash::hash_id(user_id);
-                row["gameStartAt"] = now;            // account created now
-                row["maxStaminaRestoredAt"] = now;   // starts at full stamina
+                row["gameStartAt"] = now;
+                row["maxStaminaRestoredAt"] = now;
             }
             if (type_name == "UserProfile") row["name"] = name;
             if (type_name == "FriendInvitation") row["invitationCode"] = invitation_code();
@@ -293,23 +284,21 @@ void create_default_user_data(long long user_id, const std::string& name) {
                 row["id"] = pick(rng());
             }
             if (type_name == "DailyLimit") row["lastRefreshedAt"] = now;
-            if (type_name == "Inbox") {  // anchor the claim window to signup, not the capture
+            if (type_name == "Inbox") {
                 row["sentAt"] = now;
                 row["receiveLimitAt"] = now + INBOX_TTL_MICROS;
             }
             ExecutableQuery query = upsert(user_id, row);
-            sql = query.sql;  // identical for every row of a table
+            sql = query.sql;
             have_sql = true;
             args_seq.push_back(query.args);
         }
-        if (have_sql)  // one batched round-trip per table instead of one per row
+        if (have_sql)
             db::execute_batch(sql, args_seq);
     }
 
     if (config::get_bool("grant_music_tickets"))
-        // increment_item_stock is a data-modifying CTE: in the SQLite port it executes itself
-        // (returning the command tag), so it is not wrapped in db::execute
         user::increment_item_stock(user_id, shops::MUSIC_UNLOCK_ITEM_ID, 100000);
 }
 
-}  // namespace db::defaults
+}

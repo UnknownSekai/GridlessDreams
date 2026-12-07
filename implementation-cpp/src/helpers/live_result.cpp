@@ -5,9 +5,6 @@
 
 #include "generated/enums_generated.h"
 
-// ports helpers/live_result.py. everything is derived from the hash-verified
-// score blocks; see that file for the reasoning behind each rule.
-
 namespace live_result {
 
 namespace {
@@ -19,10 +16,8 @@ const std::unordered_map<long long, double> kRateWeight = {
     {enums::TimingTypes::PERFECT_STAR, 101.0},
 };
 
-// rate is capped at 101 in the binary; anything above returns None_
 constexpr double kRateCap = 101.0;
 
-// GetAchievementRateGrade thresholds (%), highest first
 const std::array<std::pair<double, long long>, 9> kGradeThresholds = {{
     {100.95, enums::AchievementRateGrades::SSS},
     {100.75, enums::AchievementRateGrades::SSPlus},
@@ -37,10 +32,8 @@ const std::array<std::pair<double, long long>, 9> kGradeThresholds = {{
 
 const wire::json kEmpty = wire::json::array();
 
-// python `x or []`: null / missing / non-array -> empty array
 const wire::json& as_array(const wire::json& v) { return v.is_array() ? v : kEmpty; }
 
-// payload list member as an array, by reference (no temporary to dangle over)
 const wire::json& member(const wire::json& payload, const char* key) {
     if (payload.is_object()) {
         auto it = payload.find(key);
@@ -49,7 +42,7 @@ const wire::json& member(const wire::json& payload, const char* key) {
     return kEmpty;
 }
 
-}  // namespace
+}
 
 bool _combo_broken(const wire::json& blocks) {
     long long previous = 0;
@@ -121,4 +114,4 @@ int rate_grade(double rate) {
     return static_cast<int>(enums::AchievementRateGrades::None_);
 }
 
-}  // namespace live_result
+}

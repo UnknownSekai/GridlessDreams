@@ -9,27 +9,20 @@
 #include "generated/enums_generated.h"
 #include "master_data.h"
 
-// ports helpers/shops.py. reverse indexes over the four shop masters are built lazily; see the
-// Python source for the reasoning behind each rule. RNG is not byte-identical to Python's
-// random module -- roll_market mirrors the logic, not the draw sequence.
-
 namespace shops {
 
 namespace {
 
 constexpr long long US_PER_SEC = 1000000LL;
 constexpr long long US_PER_DAY = 86400LL * US_PER_SEC;
-constexpr long long JST_OFFSET_US = 9LL * 3600LL * US_PER_SEC;  // _JST = UTC+9
+constexpr long long JST_OFFSET_US = 9LL * 3600LL * US_PER_SEC;
 
-// ExchangeShopThing.id_ -> (ExchangeShopMaster, ExchangeShopThing)
 std::unordered_map<long long, std::pair<json, json>> g_exchange_things;
 std::unordered_map<long long, json> g_market_frames;
-// frame number (master_id // 100) -> [MarketFrameThingMaster ids]; std::map keeps the keys
-// sorted for roll_market's sorted(_MARKET_POOLS)
 std::map<long long, std::vector<long long>> g_market_pools;
 std::unordered_map<long long, json> g_permanent;
 std::unordered_map<long long, json> g_jewel_items;
-std::unordered_map<long long, long long> g_live_music;  // LiveMaster.id_ -> music_master_id
+std::unordered_map<long long, long long> g_live_music;
 
 void build() {
     if (!g_exchange_things.empty()) return;
@@ -40,9 +33,6 @@ void build() {
                 g_exchange_things[thing.at("id_").get<long long>()] = {shop, thing};
         }
     }
-    // a frame's candidates are encoded in the master id: id // 100 is the frame, id % 100 the
-    // variant. build the frame lookup and the pools in one pass -- a repeated id keeps its
-    // first-appearance slot in its pool while its value is overwritten, matching the dict.
     for (const json& f : master_data::table("MarketFrameThingMaster")) {
         long long id = f.at("id_").get<long long>();
         bool existed = g_market_frames.find(id) != g_market_frames.end();
@@ -65,7 +55,6 @@ long long floordiv(long long a, long long b) {
     return q;
 }
 
-// Howard Hinnant's days<->civil (days relative to 1970-01-01)
 long long days_from_civil(long long y, unsigned m, unsigned d) {
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -88,8 +77,6 @@ void civil_from_days(long long z, long long& y, unsigned& m, unsigned& d) {
     y += (m <= 2);
 }
 
-// epoch seconds of an iso-8601 string; mirrors datetime.fromisoformat (naive -> utc). false for
-// anything not a valid date(+time), which available() reads as "no restriction".
 bool iso_epoch_seconds(const std::string& s, long long& out) {
     size_t i = 0, n = s.size();
     auto read = [&](int len, int& v) -> bool {
@@ -110,7 +97,7 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     int hh = 0, mm = 0, ss = 0;
     long long tz = 0;
     if (i < n) {
-        ++i;  // date/time separator
+        ++i;
         if (!read(2, hh)) return false;
         if (i >= n || s[i] != ':') return false;
         ++i;
@@ -156,12 +143,10 @@ std::mt19937_64& default_engine() {
     return eng;
 }
 
-// epoch-micros of the latest of today's hours (JST) at or before now, else the last of them
-// yesterday. mirrors _most_recent.
 long long most_recent(long long now_micros, const std::vector<int>& hours) {
     long long jst = now_micros + JST_OFFSET_US;
     long long day_index = floordiv(jst, US_PER_DAY);
-    long long midnight = day_index * US_PER_DAY - JST_OFFSET_US;  // utc micros of jst midnight
+    long long midnight = day_index * US_PER_DAY - JST_OFFSET_US;
     std::vector<int> sorted_hours(hours.begin(), hours.end());
     std::sort(sorted_hours.begin(), sorted_hours.end());
     std::vector<long long> boundaries;
@@ -179,12 +164,11 @@ long long most_recent(long long now_micros, const std::vector<int>& hours) {
     return latest;
 }
 
-}  // namespace
+}
 
 bool available(const json& start_date, const json& end_date, std::optional<std::time_t> now) {
     long long at = now ? static_cast<long long>(*now) : now_utc();
     long long start, end;
-    // a missing/unparseable window (TypeError/ValueError) reads as available
     if (!start_date.is_string() || !iso_epoch_seconds(start_date.get<std::string>(), start) ||
         !end_date.is_string() || !iso_epoch_seconds(end_date.get<std::string>(), end))
         return true;
@@ -256,7 +240,6 @@ std::optional<long long> period_until(std::optional<long long> replace_type,
                                       std::optional<std::time_t> now) {
     if (!replace_type) return std::nullopt;
     long long rt = *replace_type;
-    // ShopReplaceTypes(int(replace_type)) -- non-member raises ValueError -> None
     if (rt != enums::ShopReplaceTypes::None_ && rt != enums::ShopReplaceTypes::Daily &&
         rt != enums::ShopReplaceTypes::Weekly && rt != enums::ShopReplaceTypes::Monthly &&
         rt != enums::ShopReplaceTypes::DailyPassExpired)
@@ -267,7 +250,7 @@ std::optional<long long> period_until(std::optional<long long> replace_type,
     if (rt == enums::ShopReplaceTypes::Daily) {
         return (midnight + 86400) * US_PER_SEC;
     } else if (rt == enums::ShopReplaceTypes::Weekly) {
-        long long weekday = ((days % 7) + 3) % 7;  // Mon=0, 1970-01-01 was a Thursday
+        long long weekday = ((days % 7) + 3) % 7;
         if (weekday < 0) weekday += 7;
         return (midnight + (7 - weekday) * 86400) * US_PER_SEC;
     } else if (rt == enums::ShopReplaceTypes::Monthly) {
@@ -278,13 +261,12 @@ std::optional<long long> period_until(std::optional<long long> replace_type,
         unsigned nm = (m == 12) ? 1 : m + 1;
         return days_from_civil(ny, nm, 1) * 86400 * US_PER_SEC;
     }
-    return std::nullopt;  // None_ / DailyPassExpired never roll over on a clock
+    return std::nullopt;
 }
 
 std::optional<std::set<std::string>> charge(long long user_id, long long thing_type,
                                             long long thing_id, long long quantity) {
     if (quantity <= 0) return std::set<std::string>{};
-    // ThingTypes(int(thing_type)) -- members are contiguous 1..HomeSkin, others raise -> None
     if (thing_type < enums::ThingTypes::Item || thing_type > enums::ThingTypes::HomeSkin)
         return std::nullopt;
 
@@ -296,7 +278,6 @@ std::optional<std::set<std::string>> charge(long long user_id, long long thing_t
             if (currency.at("coin").get<long long>() < quantity) return std::nullopt;
             db::execute(db::user::add_currency(user_id, -quantity, 0));
         } else {
-            // only freeJewel is spent here, the same shortcut routes/gachas.py takes
             if (currency.at("freeJewel").get<long long>() < quantity) return std::nullopt;
             db::execute(db::user::add_currency(user_id, 0, -quantity));
         }
@@ -312,14 +293,11 @@ std::optional<std::set<std::string>> charge(long long user_id, long long thing_t
                 break;
             }
         if (row == nullptr || row->at("stock").get<long long>() < quantity) return std::nullopt;
-        // increment_item_stock is a data-modifying CTE: in the SQLite port it executes itself
-        // (returning the command tag), so it is not wrapped in db::execute
         db::user::increment_item_stock(user_id, thing_id, -quantity);
         return std::set<std::string>{"Item"};
     }
 
-    // nothing else is ever priced in a captured shop entry; refuse rather than grant free
     return std::nullopt;
 }
 
-}  // namespace shops
+}

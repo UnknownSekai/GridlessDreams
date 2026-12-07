@@ -1,10 +1,3 @@
-"""minimal Unity Addressables ContentCatalogData reader.
-
-just enough of the catalog format to answer "which bundle files does this address or
-label pull", so package_assets can put exactly the tutorial's dependency closure into the
-base portion. the heavy pools (song/episode audio, costumes, per-song animations) are keyed
-per id, so the closure is the only way to split them without shipping everything.
-"""
 from __future__ import annotations
 
 import base64
@@ -17,10 +10,10 @@ from typing import Iterable
 def _read_key(buf: bytes, off: int):
     t = buf[off]
     off += 1
-    if t == 0:  # ascii
+    if t == 0:
         n = struct.unpack_from("<i", buf, off)[0]
         return buf[off + 4:off + 4 + n].decode("ascii", "replace")
-    if t == 1:  # utf-16
+    if t == 1:
         n = struct.unpack_from("<i", buf, off)[0]
         return buf[off + 4:off + 4 + n].decode("utf-16-le", "replace")
     if t == 2:

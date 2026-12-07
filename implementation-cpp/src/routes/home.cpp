@@ -13,7 +13,6 @@ namespace {
 
 using wire::json;
 
-// current UTC time as an ISO-8601 string; wire converts a DateTime field's string to a Timestamp
 std::string now_iso() {
     std::time_t t = std::time(nullptr);
     std::tm* tm = std::gmtime(&t);
@@ -27,7 +26,6 @@ void send(httplib::Response& res, const std::string& body) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-// NotificationContentResult() pydantic defaults: the two enum fields default to 1, not 0
 json notification_content_result() {
     return json{
         {"notification_tab_category", enums::NotificationTabCategory::Important},
@@ -35,22 +33,14 @@ json notification_content_result() {
     };
 }
 
-}  // namespace
+}
 
 void register_home(httplib::Server& svr) {
     svr.Post("/api/Home/CheckEexternalPayment", [](const httplib::Request&, httplib::Response& res) {
-        // ApiActionResult - single item not list style
         send(res, wire::common_response("EexternalPaymentResult", json::object()));
     });
 
     svr.Post("/api/Home/CheckReceiveLoginBonus", [](const httplib::Request&, httplib::Response& res) {
-        // the client's login-bonus flow takes an AsyncLock (SemaphoreSlim) and only releases it
-        // after processing at least one structurally-complete LoginBonusResult. an empty array is a
-        // valid array but leaves that lock held forever -> silent deadlock on Main scene init (white
-        // screen + logo, UnityMain stuck in futex_wait, no further requests). return one complete
-        // result so the flow completes. real rewards still need LoginBonusMaster/LoginBonusDetailMaster
-        // (absent from our unpacked masterdata), so nothing is granted yet -- received_things/details
-        // stay empty.
         json result = json{
             {"login_bonus_id", 1},
             {"current_login_count", 1},
@@ -83,7 +73,6 @@ void register_home(httplib::Server& svr) {
                                                  notification_content_result()));
              });
 
-    // anonymous, title screen
     svr.Get("/api/Home/GetNotificationsInTitleAsync/:mNotificationId",
             [](const httplib::Request& req, httplib::Response& res) {
                 long long m_notification_id = std::stoll(req.path_params.at("mNotificationId"));
@@ -93,14 +82,11 @@ void register_home(httplib::Server& svr) {
             });
 
     svr.Post("/api/Home/GetNotificationsAsync", [](const httplib::Request&, httplib::Response& res) {
-        // ApiActionResult<NotificationResult[]> -- empty for now
         send(res, wire::common_response("NotificationResult", json::array()));
     });
 
-    // anonymous, title screen
     svr.Get("/api/Home/GetNotificationsInTitleAsync",
             [](const httplib::Request&, httplib::Response& res) {
-                // ApiActionResult<NotificationResult[]> -- empty for now
                 send(res, wire::common_response("NotificationResult", json::array()));
             });
 
@@ -112,4 +98,4 @@ void register_home(httplib::Server& svr) {
              });
 }
 
-}  // namespace routes
+}

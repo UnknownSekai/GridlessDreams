@@ -209,4 +209,4 @@ const std::unordered_map<std::string, int> INOTIFICATION_OBJECT_KEY = [] {
     return out;
 }();
 
-}  // namespace unions
+}

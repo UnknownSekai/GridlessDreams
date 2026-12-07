@@ -35,7 +35,6 @@ long long floor_div(long long a, long long b) {
     return q;
 }
 
-// Howard Hinnant's civil<->days algorithms (days relative to 1970-01-01)
 long long days_from_civil(int y, unsigned m, unsigned d) {
     y -= m <= 2;
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -89,7 +88,6 @@ double to_double(const json& v) {
     return 0.0;
 }
 
-// --- Timestamp ext(-1), byte-identical to msgpack.Timestamp.to_bytes ---
 void pack_timestamp(msgpack::packer<msgpack::sbuffer>& pk, long long secs, uint32_t nanos) {
     if (secs >= 0 && secs < (1LL << 34)) {
         uint64_t data64 = (static_cast<uint64_t>(nanos) << 34) | static_cast<uint64_t>(secs);
@@ -140,7 +138,7 @@ tsval parse_iso_string(const std::string& s) {
     int hour = 0, minute = 0, second = 0;
     long long micro = 0, tz_off = 0;
     if (i < n) {
-        ++i;  // date/time separator (T or space)
+        ++i;
         hour = rd(2);
         if (i < n && s[i] == ':') ++i;
         minute = rd(2);
@@ -233,7 +231,6 @@ void pack_str(msgpack::packer<msgpack::sbuffer>& pk, const std::string& s) {
     pk.pack_str_body(s.data(), static_cast<uint32_t>(s.size()));
 }
 
-// non-negative -> unsigned minimal width, negative -> signed; matches Python packb exactly
 void pack_json_int(msgpack::packer<msgpack::sbuffer>& pk, const json& v) {
     if (v.is_number_unsigned()) {
         pk.pack(v.get<uint64_t>());
@@ -256,7 +253,6 @@ void pack_json_int(msgpack::packer<msgpack::sbuffer>& pk, const json& v) {
     }
 }
 
-// Dictionary<>/unknown passthrough: object->map (str keys), array->array, scalar as-is
 void encode_passthrough(msgpack::packer<msgpack::sbuffer>& pk, const json& v) {
     switch (v.type()) {
         case json::value_t::null:
@@ -300,8 +296,6 @@ void encode_passthrough(msgpack::packer<msgpack::sbuffer>& pk, const json& v) {
     }
 }
 
-// default(T) for non-nullable null/missing fields; mirrors helpers.msgpack._zero EXACTLY,
-// including its case-sensitive sets ("Decimal"/"TimeSpan" fall through to nil)
 void pack_zero(msgpack::packer<msgpack::sbuffer>& pk, const FieldSpec& f) {
     if (std::strcmp(f.kind, "enum") == 0) {
         pk.pack(static_cast<uint64_t>(0));
@@ -323,17 +317,13 @@ void pack_zero(msgpack::packer<msgpack::sbuffer>& pk, const FieldSpec& f) {
 
 void encode_dictionary(msgpack::packer<msgpack::sbuffer>& pk, const json& value, const char* value_model);
 
-// Dictionary<int, Model> value-type recovery. Python's to_wire reads each value's runtime
-// class; KEYS carries no value type for a generic Dictionary, so map the known fields by name.
 const char* dict_value_model(const char* fn) {
     if (std::strcmp(fn, "actors") == 0) return "Actor";
     if (std::strcmp(fn, "time_events") == 0) return "TimingEvent";
     return nullptr;
 }
 
-// v guaranteed non-null; encodes one scalar/model value per FieldSpec
 void encode_one(msgpack::packer<msgpack::sbuffer>& pk, const FieldSpec& f, const json& v) {
-    // a json binary value (e.g. a byte[] pre-converted by user_data) is a MessagePack bin
     if (v.is_binary()) {
         const auto& b = v.get_binary();
         pk.pack_bin(static_cast<uint32_t>(b.size()));
@@ -341,7 +331,6 @@ void encode_one(msgpack::packer<msgpack::sbuffer>& pk, const FieldSpec& f, const
         return;
     }
     if (std::strcmp(f.kind, "model") == 0) {
-        // Python to_wire maps a dict before the KEYS lookup, so a Dictionary field is a msgpack map
         if (std::strcmp(f.base, "Dictionary") == 0 && v.is_object()) {
             encode_dictionary(pk, v, dict_value_model(f.fn));
             return;
@@ -358,7 +347,7 @@ void encode_one(msgpack::packer<msgpack::sbuffer>& pk, const FieldSpec& f, const
         tsval ts = parse_iso(v);
         pack_timestamp(pk, ts.first, ts.second);
     } else if (std::strcmp(b, "float") == 0 || std::strcmp(b, "double") == 0) {
-        pk.pack_double(to_double(v));  // ALWAYS float64
+        pk.pack_double(to_double(v));
     } else if (std::strcmp(b, "Decimal") == 0) {
         if (v.is_string())
             pack_str(pk, v.get_ref<const std::string&>());
@@ -377,7 +366,7 @@ void encode_one(msgpack::packer<msgpack::sbuffer>& pk, const FieldSpec& f, const
         else
             encode_passthrough(pk, v);
     } else {
-        pack_json_int(pk, v);  // int/long/byte/short/.../TimeSpan
+        pack_json_int(pk, v);
     }
 }
 
@@ -387,14 +376,14 @@ void encode_field(msgpack::packer<msgpack::sbuffer>& pk, const FieldSpec& f, con
             if (f.nullable)
                 pk.pack_nil();
             else
-                pack_zero(pk, f);  // _zero runs before the is_array branch in Python
+                pack_zero(pk, f);
             return;
         }
         if (v.is_array()) {
             pk.pack_array(static_cast<uint32_t>(v.size()));
             for (const auto& x : v) {
                 if (x.is_null())
-                    pk.pack_nil();  // array elements are always nullable in Python _encode
+                    pk.pack_nil();
                 else
                     encode_one(pk, f, x);
             }
@@ -543,14 +532,12 @@ void pack_union_list(msgpack::packer<msgpack::sbuffer>& pk, const json& list) {
     }
 }
 
-// a json object key that is a canonical signed decimal -> int. json keys are strings,
-// but C# Dictionary<int,V> (actors/time_events/scores) needs integer msgpack keys.
 bool parse_int_key(const std::string& s, long long& out) {
     size_t i = 0;
     bool neg = s.size() > 1 && s[0] == '-';
     if (neg) i = 1;
     if (i >= s.size()) return false;
-    if (s[i] == '0' && s.size() - i > 1) return false;  // reject leading zeros
+    if (s[i] == '0' && s.size() - i > 1) return false;
     uint64_t v = 0;
     for (; i < s.size(); ++i) {
         if (s[i] < '0' || s[i] > '9') return false;
@@ -560,9 +547,6 @@ bool parse_int_key(const std::string& s, long long& out) {
     return true;
 }
 
-// Python to_wire hits `isinstance(obj, dict)` before the KEYS lookup, so a Dictionary
-// field serializes as a msgpack map, not a model array. each value is wired as value_model
-// (Python recovers that from the value's runtime class; see dict_value_model).
 void encode_dictionary(msgpack::packer<msgpack::sbuffer>& pk, const json& value, const char* value_model) {
     pk.pack_map(static_cast<uint32_t>(value.size()));
     for (auto it = value.begin(); it != value.end(); ++it) {
@@ -579,7 +563,7 @@ void encode_dictionary(msgpack::packer<msgpack::sbuffer>& pk, const json& value,
     }
 }
 
-}  // namespace
+}
 
 const ModelSpec* find_model(const char* name) {
     if (!name) return nullptr;
@@ -604,7 +588,6 @@ void to_wire(msgpack::packer<msgpack::sbuffer>& pk, const char* name, const json
         for (const auto& x : value) to_wire(pk, name, x);
         return;
     }
-    // a Dictionary reached generically (nested value) is a map, not an empty model array
     if (name && std::strcmp(name, "Dictionary") == 0 && value.is_object()) {
         encode_dictionary(pk, value, nullptr);
         return;
@@ -633,7 +616,7 @@ json from_array(const char* name, const msgpack::object& o) {
         const FieldSpec& f = m->fields[i];
         if (static_cast<uint32_t>(f.key) >= n) continue;
         const msgpack::object& v = o.via.array.ptr[f.key];
-        if (v.type == mtype::NIL) continue;  // missing/nil -> model default applies
+        if (v.type == mtype::NIL) continue;
         result[f.fn] = decode_field(f, v);
     }
     return result;
@@ -738,4 +721,4 @@ json union_entry(long long key, const char* name, const json& value) {
     return e;
 }
 
-}  // namespace wire
+}

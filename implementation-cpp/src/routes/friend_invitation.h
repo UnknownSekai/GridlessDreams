@@ -5,4 +5,4 @@ namespace routes {
 
 void register_friend_invitation(httplib::Server& svr);
 
-}  // namespace routes
+}

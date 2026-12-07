@@ -10,7 +10,6 @@
 #include <unordered_map>
 #include <vector>
 
-// brotli one-shot encoder: real header when vendored, else forward-declare its C API
 #if defined(__has_include)
 #  if __has_include(<brotli/encode.h>)
 #    include <brotli/encode.h>
@@ -178,7 +177,6 @@ std::string brotli_compress(const std::string& raw, int quality) {
     if (max_out == 0) max_out = raw.size() + raw.size() / 2 + 1024;
     std::vector<uint8_t> out(max_out);
     size_t out_size = max_out;
-    // generic mode, default window 22 -- matches python brotli.compress(quality=N)
     int ok = BrotliEncoderCompress(
         quality, 22, BROTLI_MODE_GENERIC, raw.size(),
         reinterpret_cast<const uint8_t*>(raw.data()), &out_size, out.data());
@@ -186,14 +184,11 @@ std::string brotli_compress(const std::string& raw, int quality) {
     return std::string(reinterpret_cast<const char*>(out.data()), out_size);
 }
 
-// read _data/assets/<kind>/<platform>/catalog.json, or nullopt if absent
 std::string catalog(const std::string& kind, const std::string& plat) {
     return platform::read_file("_data/assets/" + kind + "/" + ascii_lower(plat) +
                                "/catalog.json");
 }
 
-// resolve base + rel, collapsing . and .., require the result stays strictly inside
-// base (python: root in path.parents). sets joined on success.
 bool resolve_within(const std::vector<std::string>& base, const std::string& rel,
                     std::string& joined) {
     std::vector<std::string> parts = base;
@@ -223,7 +218,7 @@ bool resolve_within(const std::vector<std::string>& base, const std::string& rel
     return true;
 }
 
-}  // namespace
+}
 
 std::optional<BodyMd5> catalog_br(const std::string& kind, const std::string& plat) {
     std::string key = kind + "/" + ascii_lower(plat);
@@ -260,12 +255,6 @@ bool local_assets_enabled() {
     return config::get_bool("local_assets");
 }
 
-// a bundle filename identifies the same content regardless of which kind-host serves it, and
-// asset groups are kind-exclusive, so a given <group>/<file> path lives under at most one kind.
-// the client probes 2d->3d->cri for a bundle and uses the first hit, so a bundle that lives only
-// under one kind (e.g. cri-only adventure se/voice/acb) must be served for a request to ANY kind --
-// otherwise the offline server 302s the probe to the official CDN. try the requested kind first,
-// then the others in probe order.
 std::optional<BodyMd5> bundle(const std::string& kind, const std::string& plat,
                               const std::string& rel_path) {
     static const char* const KINDS[] = {"2d-assets", "3d-assets", "cri-assets"};
@@ -318,4 +307,4 @@ std::string official_static_url(const std::string& rel_path) {
     return OFFICIAL_ASSET_URL + "/static-assets/" + rel_path;
 }
 
-}  // namespace assets
+}

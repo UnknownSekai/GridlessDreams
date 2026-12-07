@@ -22,12 +22,10 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/characters.py
-
 namespace routes {
 namespace {
 
-using json = wire::json;  // ordered_json: payloads, results, present
+using json = wire::json;
 
 long long jint(const json& obj, const char* key, long long def = 0) {
     auto it = obj.find(key);
@@ -41,14 +39,12 @@ bool jbool(const json& obj, const char* key, bool def = false) {
     return it->get<bool>();
 }
 
-// one of the caller's characters by id, or none
 std::optional<db::json> _character(long long user_id, long long character_id) {
     for (const db::json& c : db::fetch(db::user::get_characters(user_id)))
         if (c.at("id").get<long long>() == character_id) return c;
     return std::nullopt;
 }
 
-// everything the caller owns, {itemMasterId: stock}
 std::map<long long, long long> _item_stock(long long user_id) {
     std::map<long long, long long> out;
     for (const db::json& i : db::fetch(db::user::get_items(user_id)))
@@ -56,7 +52,6 @@ std::map<long long, long long> _item_stock(long long user_id) {
     return out;
 }
 
-// charge a whole item bill in one statement; writes nothing unless every line is affordable
 bool _pay_items(long long user_id, const std::map<long long, long long>& cost,
                 std::optional<std::map<long long, long long>> stock = std::nullopt) {
     if (cost.empty()) return false;
@@ -72,7 +67,6 @@ bool _pay_items(long long user_id, const std::map<long long, long long>& cost,
     return true;
 }
 
-// the exp items out of a stock -- what a level-up can spend
 std::map<long long, long long> _experience_pool(const std::map<long long, long long>& stock) {
     std::map<long long, long long> out;
     for (const auto& [item, owned] : stock)
@@ -80,7 +74,6 @@ std::map<long long, long long> _experience_pool(const std::map<long long, long l
     return out;
 }
 
-// official one/two-item captures round each item before multiplying quantity
 long long _actor_item_experience(const std::map<long long, long long>& costs, double bonus) {
     long long total = 0;
     for (const auto& [i, n] : costs) {
@@ -92,7 +85,6 @@ long long _actor_item_experience(const std::map<long long, long long>& costs, do
     return total;
 }
 
-// the master curve is for rarity 4; lower rarities pay a fraction of each level's step
 std::pair<long long, long long> _actor_experience(long long level, long long current, long long gained,
                                                   long long cap, long long rarity) {
     static const std::map<long long, double> factor_map = {{1, 0.3}, {2, 0.5}, {3, 0.8}, {4, 1.0}};
@@ -111,10 +103,9 @@ std::pair<long long, long long> _actor_experience(long long level, long long cur
     return {level, experience};
 }
 
-}  // namespace
+}
 
 void register_characters(httplib::Server& svr) {
-    // /api/Characters/{characterId}/AddExperience
     svr.Post("/api/Characters/:characterId/AddExperience",
              [](const httplib::Request& req, httplib::Response& res) {
                  try {
@@ -143,7 +134,7 @@ void register_characters(httplib::Server& svr) {
                          if (!row || !user || !bonus) throw game_state::Rejected();
                          const character_enhance::json* cm = character_enhance::character_master(
                              row->at("characterMasterId").get<long long>());
-                         long long cap = std::min(user->at("playerRank").get<long long>(),
+                         long long cap = std::min(user->at("playerRankLimit").get<long long>(),
                                                   character_level::released_max_level());
                          if (row->at("level").get<long long>() >= cap) throw game_state::Rejected();
                          long long gained =
@@ -166,12 +157,15 @@ void register_characters(httplib::Server& svr) {
                          result["is_success"] = true;
                          pipeline::respond(res, "BooleanResult", result, json::array(), s.present());
                      }
+                 } catch (const game_state::NotEnough&) {
+                     pipeline::respond(res, "BooleanResult", json::object(),
+                                       json::array({pipeline::fault("NotEnoughThing")}));
                  } catch (const game_state::Rejected&) {
-                     pipeline::respond(res, "BooleanResult", json::object());
+                     pipeline::respond(res, "BooleanResult", json::object(),
+                                       json::array({pipeline::fault("InvalidRequest")}));
                  }
              });
 
-    // /api/Characters/{characterId}/Awaken
     svr.Post("/api/Characters/:characterId/Awaken",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long characterId = std::stoll(req.path_params.at("characterId"));
@@ -194,7 +188,6 @@ void register_characters(httplib::Server& svr) {
                                            json::array({pipeline::fault("InvalidRequest")}));
                          return;
                      }
-                     // 42 characters carry no awakening group at all, so their max phase is 0
                      if (character->at("awakeningPhase").get<long long>() >=
                          character_enhance::max_awakening_phase(*master)) {
                          pipeline::respond(res, "BooleanResult", json::object(),
@@ -233,7 +226,6 @@ void register_characters(httplib::Server& svr) {
                  pipeline::respond(res, "BooleanResult", result, json::array(), present);
              });
 
-    // /api/Characters/{characterId}/BloomTalent/{stageTo}
     svr.Post("/api/Characters/:characterId/BloomTalent/:stageTo",
              [](const httplib::Request& req, httplib::Response& res) {
                  try {
@@ -300,21 +292,25 @@ void register_characters(httplib::Server& svr) {
                  }
              });
 
-    // /api/Characters/BulkLevelUp
     svr.Post("/api/Characters/BulkLevelUp", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         json payloads = pipeline::read_request_list(req, "BulkLevelUpPayload");
         if (!user_id || payloads.empty()) {
-            pipeline::respond(res, "BooleanResult", json::object());
+            pipeline::respond(res, "BooleanResult", json::object(),
+                              json::array({pipeline::fault("InvalidRequest")}));
             return;
         }
 
         std::set<long long> leveled;
         std::map<long long, long long> spent;
+        std::vector<long long> spent_ids;
+        double bonus_gain = 0;
+        bool needed_any = false;
         {
             auto tx = db::transaction();
             std::optional<db::json> user = db::fetchrow(db::user::get_users(*user_id));
-            if (!user) {
+            std::optional<db::json> bonus = db::fetchrow(db::user::get_user_bonuss(*user_id));
+            if (!user || !bonus) {
                 pipeline::respond(res, "BooleanResult", json::object(),
                                   json::array({pipeline::fault("InvalidRequest")}));
                 return;
@@ -325,7 +321,6 @@ void register_characters(httplib::Server& svr) {
                 characters[c.at("id").get<long long>()] = c;
             std::map<long long, long long> stock = _experience_pool(_item_stock(*user_id));
 
-            // every entry draws on the one pool, so `order` is who gets first claim on it
             std::vector<json> sorted_payloads(payloads.begin(), payloads.end());
             std::stable_sort(sorted_payloads.begin(), sorted_payloads.end(),
                              [](const json& a, const json& b) {
@@ -338,52 +333,63 @@ void register_characters(httplib::Server& svr) {
                 const db::json& character = cit->second;
                 std::optional<long long> rarity =
                     character_level::character_rarity(character.at("characterMasterId").get<long long>());
-                std::map<long long, long long> spend = character_level::spend_from_pool(
-                    stock, character_level::experience_to_reach(
-                               character.at("level").get<long long>(),
-                               character.at("currentExperience").get<long long>(), cap, rarity));
-                long long gained = 0;
+                if (!rarity) continue;
+                long long needed = character_level::experience_to_reach(
+                    character.at("level").get<long long>(),
+                    character.at("currentExperience").get<long long>(), cap, rarity);
+                if (needed <= 0) continue;
+                needed_any = true;
+                double experience_bonus = bonus->at("experienceBonus").get<double>();
+                std::map<long long, long long> spend =
+                    character_level::spend_from_pool(stock, needed, experience_bonus);
+                long long gained = _actor_item_experience(spend, experience_bonus);
+                if (spend.empty() || gained <= 0) continue;
                 for (const auto& [item_master_id, quantity] : spend) {
                     stock[item_master_id] -= quantity;
                     spent[item_master_id] += quantity;
                     std::optional<character_level::json> master =
                         character_level::experience_item(item_master_id);
-                    gained += master ? master->at("acquirable_experience").get<long long>() * quantity : 0;
+                    if (master)
+                        bonus_gain += master->at("acquirable_experience_bonus").get<double>() * quantity;
                 }
-                if (!gained) continue;
-                auto [level, experience] = character_level::apply_experience(
+                auto [level, experience] = _actor_experience(
                     character.at("level").get<long long>(),
-                    character.at("currentExperience").get<long long>(), gained, cap, rarity);
+                    character.at("currentExperience").get<long long>(), gained, cap, *rarity);
                 db::execute(db::user::update_character_level(
                     *user_id, character.at("id").get<long long>(), level, experience));
                 leveled.insert(character.at("id").get<long long>());
             }
 
-            if (leveled.empty()) {  // nothing affordable -- no items were touched either
-                pipeline::respond(res, "BooleanResult", json::object());
+            if (leveled.empty()) {
+                pipeline::respond(res, "BooleanResult", json::object(),
+                                  json::array({pipeline::fault(needed_any ? "NotEnoughThing" : "InvalidRequest")}));
                 return;
             }
             std::vector<std::pair<long long, long long>> deltas;
             for (const auto& [i, q] : spent) deltas.emplace_back(i, -q);
             db::user::increment_item_stocks(*user_id, deltas);
+            if (bonus_gain != 0) {
+                db::execute(db::ExecutableQuery(
+                    R"(UPDATE "user_bonus" SET "experienceBonus"=$1 WHERE "userId"=$2 AND "id"=$3)",
+                    game_state::f32(bonus->at("experienceBonus").get<double>() + bonus_gain), *user_id,
+                    bonus->at("id").get<long long>()));
+            }
+            for (const db::json& item : db::fetch(db::user::get_items(*user_id)))
+                if (spent.count(item.at("itemMasterId").get<long long>()))
+                    spent_ids.push_back(item.at("id").get<long long>());
             tx.commit();
         }
 
         std::vector<user_data::PresentSpec> updates;
         updates.emplace_back("Character", std::vector<long long>(leveled.begin(), leveled.end()));
-        std::vector<long long> item_ids;
-        for (const auto& [i, q] : spent) {
-            (void)q;
-            item_ids.push_back(i);
-        }
-        updates.emplace_back("Item", item_ids);
+        updates.emplace_back("Item", spent_ids);
+        if (bonus_gain != 0) updates.emplace_back("UserBonus");
         json present = user_data::build_present(user_id, updates);
         json result = json::object();
         result["is_success"] = true;
         pipeline::respond(res, "BooleanResult", result, json::array(), present);
     });
 
-    // /api/Characters/{characterId}/EnhanceSenseLevel/{levelTo}?priority=
     svr.Post("/api/Characters/:characterId/EnhanceSenseLevel/:levelTo",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long levelTo = std::stoll(req.path_params.at("levelTo"));
@@ -408,8 +414,6 @@ void register_characters(httplib::Server& svr) {
                              auto bit = cm->find(bkey);
                              if (bit != cm->end() && !bit->is_null()) base = bit->get<long long>();
                          }
-                         // the cost table starts at level 1, and so does a sense -- a secondary that
-                         // was never initialised reads 0 but stands at that same first step, so clamp to 1
                          long long current = std::max<long long>(1, row->at(field).get<long long>());
                          if (!base || *base == 0 ||
                              !(current < levelTo && levelTo <= character_enhance::max_sense_level(*cm)))
@@ -432,18 +436,15 @@ void register_characters(httplib::Server& svr) {
                  }
              });
 
-    // /api/Characters/LinkCharacter?mCharacterBaseId=&linkedMCharacterBaseId=
     svr.Post("/api/Characters/LinkCharacter", [](const httplib::Request&, httplib::Response& res) {
         pipeline::respond(res, "", json::array());
     });
 
-    // /api/Characters/ReceiveLinkCharacterReward?mCharacterBaseId=
     svr.Post("/api/Characters/ReceiveLinkCharacterReward",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "", json::array());
              });
 
-    // /api/Characters/{characterMasterId}/ReleaseSideStory?order=
     svr.Post("/api/Characters/:characterMasterId/ReleaseSideStory",
              [](const httplib::Request& req, httplib::Response& res) {
                  long long target =
@@ -494,13 +495,11 @@ void register_characters(httplib::Server& svr) {
                  }
              });
 
-    // /api/Characters/SetFavorite
     svr.Post("/api/Characters/SetFavorite", [](const httplib::Request& req, httplib::Response& res) {
         pipeline::read_request(req, "CharacterFavoritePayload");
         pipeline::respond(res, "BooleanResult", json::object());
     });
 
-    // /api/CharacterBases/{characterBaseMasterId}/SetCostume/{costumeMasterId}
     svr.Post("/api/CharacterBases/:characterBaseMasterId/SetCostume/:costumeMasterId",
              [](const httplib::Request& req, httplib::Response& res) {
                  try {
@@ -525,7 +524,6 @@ void register_characters(httplib::Server& svr) {
                  }
              });
 
-    // /api/Characters/Portal/SetCharacter
     svr.Post("/api/Characters/Portal/SetCharacter",
              [](const httplib::Request& req, httplib::Response& res) {
                  try {
@@ -555,17 +553,15 @@ void register_characters(httplib::Server& svr) {
                  }
              });
 
-    // /api/Characters/{characterId}/SwitchCharacterDisplayAwakeningStatusAsync
     svr.Post("/api/Characters/:characterId/SwitchCharacterDisplayAwakeningStatusAsync",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", json::object());
              });
 
-    // /api/Characters/UpdateSelectionType?characterId=&selectionType=
     svr.Post("/api/Characters/UpdateSelectionType",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", json::object());
              });
 }
 
-}  // namespace routes
+}

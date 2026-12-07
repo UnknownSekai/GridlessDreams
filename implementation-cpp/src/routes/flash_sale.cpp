@@ -6,7 +6,6 @@
 namespace routes {
 
 void register_flash_sale(httplib::Server& svr) {
-    // /api/FlashSale/ReadFlashSaleStage
     svr.Post("/api/FlashSale/ReadFlashSaleStage", [](const httplib::Request& req, httplib::Response& res) {
         wire::read_request(req.body, "FlashSaleReadStagePayload");
         res.set_content(wire::common_response("BooleanResult", wire::json::object()), "application/vnd.msgpack");
@@ -14,4 +13,4 @@ void register_flash_sale(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

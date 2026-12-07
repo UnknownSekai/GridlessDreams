@@ -2,7 +2,6 @@
 
 namespace db::account {
 
-// nextval('user_id_seq') -> sequences-table UPDATE ... RETURNING value (pre-increment)
 SelectQuery next_user_id() {
     return SelectQuery(
         "SequenceValueModel",
@@ -32,4 +31,4 @@ SelectQuery get_account_by_token(const std::string& api_token) {
         "AccountModel", "SELECT * FROM \"accounts\" WHERE \"apiToken\" = $1", api_token);
 }
 
-}  // namespace db::account
+}

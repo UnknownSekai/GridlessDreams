@@ -5,4 +5,4 @@ namespace routes {
 
 void register_account(httplib::Server& svr);
 
-}  // namespace routes
+}

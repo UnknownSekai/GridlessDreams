@@ -5,4 +5,4 @@ namespace routes {
 
 void register_comics(httplib::Server& svr);
 
-}  // namespace routes
+}

@@ -35,7 +35,6 @@ std::string _iso(long long seconds) {
     return std::string(buf);
 }
 
-// project another user's User + UserProfile (+ account.lastLoginAt) into a FriendResult
 std::optional<wire::json> _friend_result(long long target_id, bool is_favorite) {
     std::optional<db::json> user = db::fetchrow(db::user::get_users(target_id));
     std::optional<db::json> profile = db::fetchrow(db::user::get_user_profiles(target_id));
@@ -68,7 +67,6 @@ std::optional<wire::json> _friend_result(long long target_id, bool is_favorite) 
         fr["name"] = (*profile)["name"].get<std::string>();
     }
     bool is_public = (*profile)["isPublicPlayerRate"].get<bool>();
-    // another user's rate is hidden (null) unless they made it public
     if (is_public && !(*profile)["playerRate"].is_null()) {
         fr["player_rate"] = (*profile)["playerRate"].get<double>();
     } else {
@@ -85,7 +83,7 @@ std::optional<wire::json> _friend_result(long long target_id, bool is_favorite) 
     return fr;
 }
 
-}  // namespace
+}
 
 std::optional<long long> resolve_user_id(const std::optional<std::string>& value) {
     if (!value) return std::nullopt;
@@ -111,7 +109,7 @@ wire::json list_result(std::optional<long long> user_id, const std::string& kind
         for (const db::json& r : db::fetch(db::friends::get_received_requests(*user_id))) {
             targets.emplace_back(r["fromUserId"].get<long long>(), false);
         }
-    } else {  // sending
+    } else {
         for (const db::json& r : db::fetch(db::friends::get_sending_requests(*user_id))) {
             targets.emplace_back(r["toUserId"].get<long long>(), false);
         }
@@ -162,7 +160,6 @@ long long send_request(std::optional<long long> user_id,
     if (!db::fetchrow(db::user::get_users(*target))) return S::DataNotFound;
     if (db::fetchrow(db::friends::get_friend(*user_id, *target))) return S::IsFriends;
     if (db::fetchrow(db::friends::get_request(*user_id, *target))) return S::IsApplying;
-    // mutual: they already requested us -> becoming friends instead of re-requesting
     if (db::fetchrow(db::friends::get_request(*target, *user_id))) {
         long long now = _now();
         db::execute(db::friends::remove_request(*target, *user_id));
@@ -184,7 +181,7 @@ long long accept_request(std::optional<long long> user_id,
     std::optional<long long> from_id = resolve_user_id(from_str);
     if (!from_id) return S::Canceled;
     if (!db::fetchrow(db::friends::get_request(*from_id, *user_id))) {
-        return S::Canceled;  // request was cancelled / never existed
+        return S::Canceled;
     }
     if (static_cast<long long>(db::fetch(db::friends::get_friends(*user_id)).size()) >= _FRIEND_LIMIT) {
         return S::AcceptUserFriendsLimitOver;
@@ -241,4 +238,4 @@ wire::json search(std::optional<long long> user_id,
     return result;
 }
 
-}  // namespace friends
+}

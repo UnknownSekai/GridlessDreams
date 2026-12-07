@@ -28,11 +28,8 @@ std::mutex g_blob_mutex;
 std::string g_blob;
 bool g_blob_built = false;
 
-// the service ended 2026-09-29; content meant to run "until the end" carries one of these two
-// boundary end dates (23:00 JST / 14:00 JST daily-reset reps). we lift them to the game's
-// permanent sentinel so content stays available.
-constexpr long long SERVICE_END_A = 1790658000LL;  // 2026-09-29T05:00:00Z
-constexpr long long SERVICE_END_B = 1790690400LL;  // 2026-09-29T14:00:00Z
+constexpr long long SERVICE_END_A = 1790658000LL;
+constexpr long long SERVICE_END_B = 1790690400LL;
 
 long long floor_div(long long a, long long b) {
     long long q = a / b, r = a % b;
@@ -40,7 +37,6 @@ long long floor_div(long long a, long long b) {
     return q;
 }
 
-// Howard Hinnant's civil<->days algorithms (days relative to 1970-01-01)
 long long days_from_civil(long long y, unsigned m, unsigned d) {
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -68,8 +64,6 @@ Ymd civil_from_days(long long z) {
     return {y + (m <= 2), m, d};
 }
 
-// epoch seconds of an ISO-8601 string; mirrors datetime.fromisoformat (naive -> UTC, Z == +00:00).
-// returns false for anything that is not a valid date(+time) so it can never match a boundary.
 bool iso_epoch_seconds(const std::string& s, long long& out) {
     size_t i = 0, n = s.size();
     auto read = [&](int len, int& v) -> bool {
@@ -90,7 +84,7 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     int hh = 0, mm = 0, ss = 0;
     long long tz = 0;
     if (i < n) {
-        ++i;  // date/time separator (T or space)
+        ++i;
         if (!read(2, hh)) return false;
         if (i >= n || s[i] != ':') return false;
         ++i;
@@ -101,7 +95,7 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
         }
         if (i < n && (s[i] == '.' || s[i] == ',')) {
             ++i;
-            while (i < n && s[i] >= '0' && s[i] <= '9') ++i;  // fractional seconds: irrelevant to the guard
+            while (i < n && s[i] >= '0' && s[i] <= '9') ++i;
         }
         if (i < n) {
             char c = s[i];
@@ -143,8 +137,6 @@ const master_spec::ModelDefaults* find_defaults(const char* model) {
     return it == table.end() ? nullptr : it->second;
 }
 
-// make a parsed JSON row pack byte-identically to the pydantic model: remap id->id_, inject the
-// non-zero enum defaults for omitted fields, and recurse into nested models
 void normalize(const char* model, json& obj) {
     const wire::ModelSpec* m = wire::find_model(model);
     if (!m || !obj.is_object()) return;
@@ -191,7 +183,6 @@ void extend_walk(json& v) {
         for (auto it = v.begin(); it != v.end(); ++it) {
             json& child = it.value();
             if (child.is_string()) {
-                // the boundary-value test is the real guard; the key name just narrows it
                 if (it.key().find("end") != std::string::npos) {
                     long long sec;
                     if (iso_epoch_seconds(child.get_ref<const std::string&>(), sec) &&
@@ -211,14 +202,14 @@ void extend_end_dates() {
         for (json& row : kv.second) extend_walk(row);
 }
 
-}  // namespace
+}
 
 void load() {
     g_tables.clear();
     const size_t n = sizeof(master_spec::TABLES) / sizeof(master_spec::TABLES[0]);
     for (size_t i = 0; i < n; ++i) {
         const master_spec::TableSpec& ts = master_spec::TABLES[i];
-        std::vector<json>& rows = g_tables[ts.header_name];  // every table exists, even if empty
+        std::vector<json>& rows = g_tables[ts.header_name];
         std::string text = platform::read_file(std::string("_data/masterdata/") + ts.header_name + ".json");
         if (text.empty()) continue;
         json arr = json::parse(text, nullptr, false);
@@ -276,10 +267,10 @@ const std::string* db_blob() {
         if (!rows.empty()) any = true;
     }
 
-    if (!any) return nullptr;  // not memoized: retry until a table is populated (python `if any(...)`)
+    if (!any) return nullptr;
     g_blob = mastermemory::pack(raw_by_name);
     g_blob_built = true;
     return &g_blob;
 }
 
-}  // namespace master_data
+}

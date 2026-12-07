@@ -1,18 +1,3 @@
-"""package the downloaded game assets into mountable portion zips for the offline build.
-
-Run ``server-of-dreams``'s ``scripts.download_all_assets`` first to populate ``_data/assets``,
-then:
-
-    python scripts/package_assets.py --dry-run            # classify + show sizes, write nothing
-    python scripts/package_assets.py                      # build base_/extra_ zips for both platforms
-    python scripts/package_assets.py --platform android   # one platform
-    python scripts/package_assets.py --assets-dir "C:/.../server-of-dreams/_data/assets"
-
-See _portions for the base/extra split. Entries are stored (bundles are already compressed) at
-"<kind>/<platform>/<rel>" (per-platform) or "<kind>/<rel>" (shared) -- what the server resolves
-/production/<kind>/<platform>/<version>/<filepath> against.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -42,7 +27,7 @@ def _iter_kind(assets_dir: Path, kind: str, platform: str) -> list[Entry]:
     if kind in _portions.PLATFORM_KINDS:
         root = assets_dir / kind / platform
         prefix = f"{kind}/{platform}"
-    else:  # shared across platforms
+    else:
         root = assets_dir / kind
         prefix = kind
     if not root.is_dir():
@@ -79,7 +64,7 @@ def _write_zip(entries: list[Entry], out_path: Path) -> None:
                 print(f"\r  {out_path.name}: {i + 1}/{len(entries)} files, {done / 1e9:.2f} GB{pct}",
                       end="", flush=True)
     print()
-    tmp.replace(out_path)  # atomic: a killed run never leaves a half zip looking complete
+    tmp.replace(out_path)
 
 
 def main() -> None:

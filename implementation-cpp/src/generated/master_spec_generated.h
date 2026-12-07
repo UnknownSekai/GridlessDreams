@@ -1,8 +1,4 @@
 #pragma once
-// Generated from server-of-dreams models/master_data + models/keys.py + models/enums.py.
-// Do not edit by hand. Table list (header alias -> pydantic row model) and the per-model
-// non-zero pydantic defaults injected when a JSON key is absent (wire packs the default, not 0).
-// Only alias remap across all reachable models is id_ <- "id" (loader hardcodes it).
 namespace master_spec {
 struct TableSpec { const char* header_name; const char* row_model; };
 static const TableSpec TABLES[229] = {

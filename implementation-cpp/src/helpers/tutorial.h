@@ -3,13 +3,8 @@
 
 #include "generated/enums_generated.h"
 
-// the tutorial progression. a client may only advance through these steps, never
-// backtrack -- Player_UpdateTutorial rejects a target that precedes the current step.
-// ports helpers/tutorial.py.
-
 namespace tutorial {
 
-// expected order of tutorial steps
 constexpr std::array<long long, 8> TUTORIAL_ORDER = {
     enums::TutorialStatus::Start,
     enums::TutorialStatus::TutorialDownLoad,
@@ -21,7 +16,6 @@ constexpr std::array<long long, 8> TUTORIAL_ORDER = {
     enums::TutorialStatus::Finish,
 };
 
-// true if target is at or ahead of current in the tutorial order
 bool can_advance(long long current, long long target);
 
-}  // namespace tutorial
+}

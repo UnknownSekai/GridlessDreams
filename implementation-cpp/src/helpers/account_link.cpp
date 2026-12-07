@@ -17,7 +17,6 @@ namespace {
 constexpr int _LINKAGE_CODE_DIGITS = 10;
 constexpr int _CONFIRMATION_CODE_DIGITS = 6;
 
-// a numeric code with no leading zero, so it always prints `digits` wide
 std::string _code(int digits) {
     long long low = 1;
     for (int i = 0; i < digits - 1; ++i) low *= 10;
@@ -26,7 +25,6 @@ std::string _code(int digits) {
     return std::to_string(low + dist(rd));
 }
 
-// the row id stored in connect_with_password.id: the last 6 digits of hash_id
 long long _hash_column(long long user_id) {
     std::string h = user_hash::hash_id(user_id);
     std::string tail = h.size() >= static_cast<std::size_t>(_CONFIRMATION_CODE_DIGITS)
@@ -35,7 +33,6 @@ long long _hash_column(long long user_id) {
     return std::stoll(tail);
 }
 
-// a linkage code no other account currently holds
 std::string _unique_linkage_code(long long user_id) {
     for (int i = 0; i < 20; ++i) {
         std::string code = _code(_LINKAGE_CODE_DIGITS);
@@ -46,15 +43,13 @@ std::string _unique_linkage_code(long long user_id) {
     throw std::runtime_error("could not allocate a unique linkage code");
 }
 
-}  // namespace
+}
 
 std::pair<wire::json, std::optional<long long>> register_take_over_password(
     std::optional<long long> user_id, const std::string& password) {
     if (!user_id || password.empty()) {
         return {wire::json::object(), std::nullopt};
     }
-    // the linkage code is the player's durable account address -- reuse the existing code and
-    // only allocate one on first registration, so re-registering does not invalidate it
     std::optional<db::json> existing = db::fetchrow(db::user::get_connect_with_passwords(*user_id));
     std::string linkage_code;
     if (existing && !(*existing)["linkageCode"].is_null()) {
@@ -81,8 +76,6 @@ wire::json get_confirmation_code(std::optional<long long> user_id) {
     long long now = static_cast<long long>(std::time(nullptr));
     std::optional<db::json> existing = db::fetchrow(db::user::get_connect_with_passwords(*user_id));
     if (!existing) {
-        // the client only reaches this after registering a password, so a missing row means
-        // there is nothing to confirm yet
         return wire::json::object();
     }
     std::string code;
@@ -127,4 +120,4 @@ wire::json get_take_over_account(const std::string& linkage_code, const std::str
     return result;
 }
 
-}  // namespace account_link
+}

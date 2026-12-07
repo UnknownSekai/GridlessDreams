@@ -14,15 +14,11 @@
 #include "pipeline.h"
 #include "wire.h"
 
-// ports routes/inbox.py
-
 namespace routes {
 namespace {
 
 using wire::json;
 
-// claim the given inboxes: grant each reward, mark received, and present the
-// inventory entities the grants wrote plus the now-received inbox rows
 void receive(httplib::Response& res, std::optional<long long> user_id,
              const std::vector<long long>& inbox_ids) {
     json result;
@@ -46,11 +42,11 @@ void receive(httplib::Response& res, std::optional<long long> user_id,
     for (long long inbox_id : inbox_ids) {
         auto it = by_id.find(inbox_id);
         if (it == by_id.end() || it->second.at("hasReceived").get<bool>())
-            continue;  // missing or already claimed
+            continue;
         const db::json& row = it->second;
         long long receive_limit_at = row.at("receiveLimitAt").get<long long>();
         if (receive_limit_at && receive_limit_at < now) {
-            result["has_not_receive_things"] = true;  // expired -> left unclaimed
+            result["has_not_receive_things"] = true;
             continue;
         }
         received.push_back(things::grant_thing(*user_id, row.at("thingType").get<long long>(),
@@ -63,9 +59,8 @@ void receive(httplib::Response& res, std::optional<long long> user_id,
         if (pt) present_types.insert(*pt);
     }
     result["received_things"] = received;
-    if (present_types.count("Currency"))  // User mirrors coin/freeJewel/paidJewel
+    if (present_types.count("Currency"))
         present_types.insert("User");
-    // present: the inventory entities the grants wrote + the now-received inbox rows
     std::vector<user_data::PresentSpec> updated;
     for (const std::string& t : present_types) updated.push_back(t);
     updated.emplace_back("Inbox", received_ids);
@@ -73,10 +68,9 @@ void receive(httplib::Response& res, std::optional<long long> user_id,
     pipeline::respond(res, "InboxReceiveResult", result, json::array(), present);
 }
 
-}  // namespace
+}
 
 void register_inbox(httplib::Server& svr) {
-    // /api/Inboxes/BulkReceive
     svr.Post("/api/Inboxes/BulkReceive", [](const httplib::Request& req, httplib::Response& res) {
         json payload = pipeline::read_request(req, "BulkReceivePayload");
         std::vector<long long> inbox_ids;
@@ -85,12 +79,9 @@ void register_inbox(httplib::Server& svr) {
         receive(res, user_data::current_user_id(req), inbox_ids);
     });
 
-    // /api/Inboxes/CheckPackagesAsync
     svr.Post("/api/Inboxes/CheckPackagesAsync",
              [](const httplib::Request& req, httplib::Response& res) {
                  std::optional<long long> user_id = user_data::current_user_id(req);
-                 // a diff, not the whole inbox: surface only packages not seen yet, then mark them,
-                 // so a follow-up call returns an empty present (matching the official)
                  json present = json::array();
                  if (user_id) {
                      std::vector<db::json> rows = db::fetch(db::user::get_unchecked_inboxs(*user_id));
@@ -102,11 +93,10 @@ void register_inbox(httplib::Server& svr) {
                  pipeline::respond(res, "BooleanResult", result, json::array(), present);
              });
 
-    // /api/Inboxes/{inboxId}/Receive
     svr.Post("/api/Inboxes/:inboxId/Receive", [](const httplib::Request& req, httplib::Response& res) {
         long long inbox_id = std::stoll(req.path_params.at("inboxId"));
         receive(res, user_data::current_user_id(req), {inbox_id});
     });
 }
 
-}  // namespace routes
+}

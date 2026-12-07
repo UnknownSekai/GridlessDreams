@@ -5,4 +5,4 @@ namespace routes {
 
 void register_possessions(httplib::Server& svr);
 
-}  // namespace routes
+}

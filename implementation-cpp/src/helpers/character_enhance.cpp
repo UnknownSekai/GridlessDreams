@@ -12,8 +12,6 @@
 namespace character_enhance {
 namespace {
 
-// snake_case cache tables in the python map to these PascalCase header names.
-// id_-keyed lookups are memoized exactly like python's _INDEX.
 std::unordered_map<std::string, std::unordered_map<long long, const json*>> _INDEX;
 
 const std::unordered_map<long long, const json*>& _by_id(const std::string& header_name) {
@@ -60,13 +58,11 @@ void _add(item_counts& cost, long long item_master_id, long long quantity) {
     cost[item_master_id] = count_of(cost, item_master_id) + quantity;
 }
 
-}  // namespace
+}
 
 const json* character_master(long long character_master_id) {
     return lookup("CharacterMaster", character_master_id);
 }
-
-// --- awakening ---------------------------------------------------------------------------
 
 long long max_awakening_phase(const json& master) {
     std::optional<long long> gid = opt_int(master, "character_awakening_item_group_master_id");
@@ -93,8 +89,6 @@ std::optional<item_counts> awakening_cost(const json& master, long long phase) {
     if (cost.empty()) return std::nullopt;
     return cost;
 }
-
-// --- sense enhancement -------------------------------------------------------------------
 
 long long max_sense_level(const json& master) {
     std::optional<long long> gid = opt_int(master, "sense_enhance_item_group_master_id");
@@ -124,8 +118,6 @@ std::optional<item_counts> sense_enhance_cost(const json& master, long long leve
     }
     return cost;
 }
-
-// --- talent bloom ------------------------------------------------------------------------
 
 long long max_talent_stage(const json& master, std::optional<long long> now) {
     std::optional<std::string> release = opt_str(master, "max_talent_stage_release_date");
@@ -157,7 +149,6 @@ std::pair<std::optional<long long>, long long> _generic_piece(const json& master
                                                               const json& piece) {
     long long item_type = step.at("talent_bloom_item_type").get<long long>();
     if (item_type == enums::TalentBloomItemTypes::ActorDaiPiece) {
-        // dai pieces are covered by the character base's 万能ダイピース, one for one
         long long base_id = master.at("character_base_master_id").get<long long>();
         for (const json& row : master_data::table("CharacterBaseBloomGenericItemMaster")) {
             if (row.at("character_base_master_id").get<long long>() == base_id &&
@@ -230,4 +221,4 @@ std::vector<std::tuple<long long, long long, long long>> bloom_rewards(const jso
     return out;
 }
 
-}  // namespace character_enhance
+}

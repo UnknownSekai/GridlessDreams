@@ -1,22 +1,19 @@
 #include "helpers/character_level.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <unordered_map>
 
 #include "generated/enums_generated.h"
 #include "master_data.h"
 
-// ports helpers/character_level.py; see that file for the reasoning behind each curve rule
-
 namespace character_level {
 
 namespace {
 
-// how much of the curve a character actually has to pay, by rarity. 0.3 / 0.5 / 0.8 / 1.0 stored
-// as value*kScale so the arithmetic stays exact (0.3 is not representable as a double).
 const Decimal kUnknownRarityCoefficient{0};
-const Decimal kMaxExperienceCoefficient{10};  // _MAX_EXPERIENCE_COEFFICIENT (defined, unused)
+const Decimal kMaxExperienceCoefficient{10};
 const std::map<long long, Decimal> kRequiredExperienceCoefficient = {
     {enums::CharacterRarities::Rare1, Decimal{3}},
     {enums::CharacterRarities::Rare2, Decimal{5}},
@@ -24,7 +21,6 @@ const std::map<long long, Decimal> kRequiredExperienceCoefficient = {
     {enums::CharacterRarities::Rare4, Decimal{10}},
 };
 
-// Howard Hinnant's days-from-civil (days relative to 1970-01-01)
 long long days_from_civil(long long y, unsigned m, unsigned d) {
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -34,8 +30,6 @@ long long days_from_civil(long long y, unsigned m, unsigned d) {
     return era * 146097 + static_cast<long long>(doe) - 719468;
 }
 
-// epoch seconds of an iso-8601 string; mirrors datetime.fromisoformat (naive -> utc).
-// false for anything not a valid date(+time), so started() reads it as "no restriction".
 bool iso_epoch_seconds(const std::string& s, long long& out) {
     size_t i = 0, n = s.size();
     auto read = [&](int len, int& v) -> bool {
@@ -56,7 +50,7 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     int hh = 0, mm = 0, ss = 0;
     long long tz = 0;
     if (i < n) {
-        ++i;  // date/time separator
+        ++i;
         if (!read(2, hh)) return false;
         if (i >= n || s[i] != ':') return false;
         ++i;
@@ -99,7 +93,6 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
 
 long long now_utc() { return static_cast<long long>(std::time(nullptr)); }
 
-// {level: row} over CharacterLevelMaster, built once
 const std::map<long long, const json*>& levels() {
     static const std::map<long long, const json*> m = [] {
         std::map<long long, const json*> r;
@@ -110,7 +103,6 @@ const std::map<long long, const json*>& levels() {
     return m;
 }
 
-// {id_: row} over CharacterMaster, built once
 const std::map<long long, const json*>& characters() {
     static const std::map<long long, const json*> m = [] {
         std::map<long long, const json*> r;
@@ -121,7 +113,6 @@ const std::map<long long, const json*>& characters() {
     return m;
 }
 
-// {item_master_id: row} over CharacterExperienceItemMaster, keeping dict insertion order
 struct ExpIndex {
     std::vector<long long> order;
     std::unordered_map<long long, const json*> map;
@@ -139,7 +130,7 @@ const ExpIndex& exp_index() {
     return idx;
 }
 
-}  // namespace
+}
 
 bool started(const std::string& start_date, long long at) {
     long long start;
@@ -190,7 +181,6 @@ Decimal required_experience_coefficient(std::optional<long long> rarity) {
 long long scaled_experience(long long amount, std::optional<long long> rarity) {
     if (amount <= 0) return 0;
     Decimal coef = required_experience_coefficient(rarity);
-    // int() truncates toward zero; amount and coef are both non-negative so this is a floor
     long long scaled = (amount * coef.scaled) / Decimal::kScale;
     return std::max<long long>(0, scaled);
 }
@@ -200,26 +190,10 @@ long long experience_to_reach(long long level, long long current_experience, lon
     long long total = 0;
     for (long long lv = std::max<long long>(1, level); lv < target; ++lv) {
         std::optional<long long> need = experience_to_level_up(lv);
-        if (!need) break;  // off the end of the curve
+        if (!need) break;
         total += *need;
     }
     return std::max<long long>(0, scaled_experience(total, rarity) - current_experience);
-}
-
-std::pair<long long, long long> apply_experience(long long level, long long current_experience,
-                                                 long long gained, long long cap,
-                                                 std::optional<long long> rarity) {
-    level = std::max<long long>(1, level);
-    long long experience = current_experience + gained;
-    while (level < cap) {
-        std::optional<long long> need = experience_to_level_up(level);
-        if (!need) break;
-        long long scaled = scaled_experience(*need, rarity);
-        if (scaled <= 0 || experience < scaled) break;
-        experience -= scaled;
-        level += 1;
-    }
-    return {level, experience};
 }
 
 std::optional<json> experience_item(long long item_master_id) {
@@ -230,12 +204,11 @@ std::optional<json> experience_item(long long item_master_id) {
 }
 
 std::vector<json> experience_items() {
-    experience_item(0);  // prime the index
+    experience_item(0);
     const ExpIndex& idx = exp_index();
     std::vector<json> items;
     items.reserve(idx.order.size());
     for (long long id : idx.order) items.push_back(*idx.map.at(id));
-    // richest first; stable so equal values keep master order (python sorted reverse=True)
     std::stable_sort(items.begin(), items.end(), [](const json& a, const json& b) {
         return a.at("acquirable_experience").get<long long>() >
                b.at("acquirable_experience").get<long long>();
@@ -244,13 +217,14 @@ std::vector<json> experience_items() {
 }
 
 std::map<long long, long long> spend_from_pool(const std::map<long long, long long>& stock,
-                                               long long needed) {
+                                               long long needed, double bonus) {
     if (needed <= 0) return {};
     std::vector<json> items = experience_items();
     std::map<long long, long long> left = stock;
     std::map<long long, long long> spend;
     for (const json& master : items) {
-        long long value = master.at("acquirable_experience").get<long long>();
+        long long value = static_cast<long long>(std::floor(
+            static_cast<double>(master.at("acquirable_experience").get<long long>()) * (1.0 + bonus / 100.0)));
         long long id = master.at("item_master_id").get<long long>();
         auto lit = left.find(id);
         long long owned = lit != left.end() ? lit->second : 0;
@@ -263,7 +237,7 @@ std::map<long long, long long> spend_from_pool(const std::map<long long, long lo
         }
     }
     if (needed > 0) {
-        for (auto mit = items.rbegin(); mit != items.rend(); ++mit) {  // cheapest first
+        for (auto mit = items.rbegin(); mit != items.rend(); ++mit) {
             long long id = mit->at("item_master_id").get<long long>();
             auto lit = left.find(id);
             if (lit != left.end() && lit->second > 0) {
@@ -275,4 +249,4 @@ std::map<long long, long long> spend_from_pool(const std::map<long long, long lo
     return spend;
 }
 
-}  // namespace character_level
+}

@@ -3,17 +3,10 @@
 #include "headers.h"
 #include "wire.h"
 
-// ports routes/debug.py — DEV-ONLY tooling. every endpoint is a stub that returns a
-// default result (the Python reads path/query/body but discards it), so the handlers
-// only build the common_response envelope. 170 routes, source order preserved so
-// httplib first-match-wins routing matches FastAPI's declaration order.
-
 namespace routes {
 
 namespace {
 
-// respond(result) with the result encoded under `name`; `result` defaults to a model's
-// default instance (empty object -> all fields default)
 httplib::Server::Handler result_handler(const char* name,
                                          wire::json result = wire::json::object()) {
     return [name, result](const httplib::Request&, httplib::Response& res) {
@@ -22,7 +15,7 @@ httplib::Server::Handler result_handler(const char* name,
     };
 }
 
-}  // namespace
+}
 
 void register_debug(httplib::Server& svr) {
     svr.Post("/api/Debugs/CircleEvent/AddCircleEventMissionCount", result_handler("BooleanResult"));
@@ -197,4 +190,4 @@ void register_debug(httplib::Server& svr) {
     svr.Post("/api/Debugs/UploadToutchLog", result_handler("UrlResult"));
 }
 
-}  // namespace routes
+}

@@ -16,10 +16,9 @@
 namespace routes {
 namespace {
 
-using ojson = nlohmann::ordered_json;  // master rows + wire results
-using rjson = nlohmann::json;          // db rows (camelCase columns)
+using ojson = nlohmann::ordered_json;
+using rjson = nlohmann::json;
 
-// days since the unix epoch for a civil (y, m, d); mirrors datetime->epoch
 long long days_from_civil(long long y, unsigned m, unsigned d) {
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
@@ -29,8 +28,6 @@ long long days_from_civil(long long y, unsigned m, unsigned d) {
     return era * 146097 + static_cast<long long>(doe) - 719468;
 }
 
-// epoch seconds of an iso-8601 string; mirrors datetime.fromisoformat after the
-// Z->+00:00 replacement (naive -> utc). false for anything not a valid date(+time).
 bool iso_epoch_seconds(const std::string& s, long long& out) {
     size_t i = 0, n = s.size();
     auto read = [&](int len, int& v) -> bool {
@@ -51,7 +48,7 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     int hh = 0, mm = 0, ss = 0;
     long long tz = 0;
     if (i < n) {
-        ++i;  // date/time separator
+        ++i;
         if (!read(2, hh)) return false;
         if (i >= n || s[i] != ':') return false;
         ++i;
@@ -92,14 +89,11 @@ bool iso_epoch_seconds(const std::string& s, long long& out) {
     return true;
 }
 
-// claim rewards for every cleared, in-window mission (optionally filtered by id or category),
-// advancing multi-stage missions to their next stage
 void receive_missions(const httplib::Request& req, httplib::Response& res,
                       std::optional<long long> mission_id = std::nullopt,
                       std::optional<long long> category = std::nullopt) {
     long long now = static_cast<long long>(std::time(nullptr));
 
-    // start-inclusive availability (end=true -> end-exclusive); a falsy date reads as no restriction
     auto available = [&](const ojson* m, const char* key, bool end) -> bool {
         auto it = m->find(key);
         if (it == m->end() || it->is_null() || !it->is_string() ||
@@ -173,22 +167,19 @@ void receive_missions(const httplib::Request& req, httplib::Response& res,
     }
 }
 
-}  // namespace
+}
 
 void register_mission(httplib::Server& svr) {
-    // /api/Missions/PickupActor/bulkReceiveRewards/{mPickupCharacterMissionMasterId}
     svr.Post("/api/Missions/PickupActor/bulkReceiveRewards/:mPickupCharacterMissionMasterId",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "ReceivedThing", ojson::array());
              });
 
-    // /api/Missions/ExchangeMissionPoint?unit=
     svr.Post("/api/Missions/ExchangeMissionPoint",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(res, "BooleanResult", ojson::object());
              });
 
-    // /api/Missions/receiveRewards?missionCategory=
     svr.Post("/api/Missions/receiveRewards",
              [](const httplib::Request& req, httplib::Response& res) {
                  if (!req.has_param("missionCategory")) {
@@ -199,7 +190,6 @@ void register_mission(httplib::Server& svr) {
                                   std::stoll(req.get_param_value("missionCategory")));
              });
 
-    // /api/Missions/MissionPassReceiveRewards/{missionPassId}
     svr.Post("/api/Missions/MissionPassReceiveRewards/:missionPassId",
              [](const httplib::Request&, httplib::Response& res) {
                  pipeline::respond(
@@ -207,14 +197,12 @@ void register_mission(httplib::Server& svr) {
                      ojson{{"reward_result", enums::MissionPassRewardStatus::NotReceived}});
              });
 
-    // /api/Missions/{missionId}/receiveCurrentRewards
     svr.Post("/api/Missions/:missionId/receiveCurrentRewards",
              [](const httplib::Request& req, httplib::Response& res) {
                  receive_missions(req, res, std::stoll(req.path_params.at("missionId")),
                                   std::nullopt);
              });
 
-    // /api/Missions/PickupActor/receiveRewards/{mPickupCharacterMissionMasterId}/{mPickupCharacterMissionDetailMasterId}
     svr.Post(
         "/api/Missions/PickupActor/receiveRewards/:mPickupCharacterMissionMasterId/"
         ":mPickupCharacterMissionDetailMasterId",
@@ -223,4 +211,4 @@ void register_mission(httplib::Server& svr) {
         });
 }
 
-}  // namespace routes
+}

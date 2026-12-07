@@ -5,4 +5,4 @@ namespace routes {
 
 void register_events(httplib::Server& svr);
 
-}  // namespace routes
+}

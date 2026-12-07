@@ -55,4 +55,4 @@ bool adjust_and_check_stamina(long long user_id, long long delta, long long play
     return row.has_value();
 }
 
-}  // namespace stamina
+}

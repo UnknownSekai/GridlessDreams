@@ -17,7 +17,6 @@ namespace {
 
 using UpsertFn = db::ExecutableQuery (*)(long long, const wire::json&);
 
-// snake_case cache attribute name -> PascalCase on-disk header name
 std::string to_pascal(const std::string& snake) {
     std::string out;
     bool up = true;
@@ -32,7 +31,6 @@ std::string to_pascal(const std::string& snake) {
     return out;
 }
 
-// getattr(db.user, "upsert_" + table) -- the per-table upsert builder, or nullptr
 UpsertFn resolve_upsert(const std::string& table) {
     static const std::unordered_map<std::string, UpsertFn> kMap = {
         {"accessory", &db::user::upsert_accessory},
@@ -225,8 +223,6 @@ UpsertFn resolve_upsert(const std::string& table) {
     return it == kMap.end() ? nullptr : it->second;
 }
 
-// self.dirty[(entity, pk)] = row -- replace the value in place if present (python dicts keep
-// first-insertion position on reassignment), else append in first-touch order
 void record_dirty(std::vector<std::pair<std::pair<std::string, long long>, json>>& dirty,
                   const std::string& entity, long long pk, const json& row) {
     for (auto& e : dirty)
@@ -237,7 +233,7 @@ void record_dirty(std::vector<std::pair<std::pair<std::string, long long>, json>
     dirty.emplace_back(std::make_pair(entity, pk), row);
 }
 
-}  // namespace
+}
 
 const std::unordered_map<std::string, std::string> State::KEY_FIELD = {
     {"Episode", "episodeMasterId"},
@@ -263,7 +259,6 @@ State::State(long long uid) : uid(uid), tx_(db::transaction()) {}
 std::vector<json>& State::rows(const std::string& name) {
     auto it = tables.find(name);
     if (it == tables.end()) {
-        // table names come only from the implementation, never the request
         std::string sql = "SELECT * FROM \"" + user_data::_table(name) + "\" WHERE \"userId\"=$1";
         std::vector<json> fetched = db::fetch(db::SelectQuery(nullptr, sql, uid));
         it = tables.emplace(name, std::move(fetched)).first;
@@ -354,7 +349,7 @@ void State::pay(const std::map<long long, long long>& costs, long long coin) {
     if (!insufficient && coin != 0 &&
         (currency == nullptr || currency->at("coin").get<long long>() < coin))
         insufficient = true;
-    if (insufficient) throw Rejected("Insufficient resources");
+    if (insufficient) throw NotEnough("Insufficient resources");
     for (const auto& kv : costs)
         if (kv.second != 0) {
             json* row = items.at(kv.first);
@@ -366,7 +361,6 @@ void State::pay(const std::map<long long, long long>& costs, long long coin) {
 
 ojson State::grant(const ojson& things) {
     if (!things.is_array() || things.empty()) return ojson::array();
-    // the per-user types this grant can touch (python set, deduped; first-seen order here)
     std::vector<std::string> names;
     for (const ojson& triple : things) {
         std::optional<std::string> name = things::present_type(triple[0].get<long long>());
@@ -384,7 +378,6 @@ ojson State::grant(const ojson& things) {
         triples.emplace_back(triple[0].get<long long>(), triple[1].get<long long>(),
                              triple[2].get<long long>());
     std::vector<things::json> result = things::grant_things_consolidated(uid, triples);
-    // grant helpers can create several resource types; reload just the affected rows
     for (const std::string& name : names) {
         const std::unordered_map<long long, json>& before = snapshots[name];
         tables.erase(name);
@@ -577,4 +570,4 @@ void level_missions(State& s, const ojson& cm, long long delta, long long level)
     if (level >= 10) mission_progress(s, 8, 1, true, 1);
 }
 
-}  // namespace game_state
+}

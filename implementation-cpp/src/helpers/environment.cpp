@@ -22,4 +22,4 @@ wire::json environment() {
     return result;
 }
 
-}  // namespace environment
+}

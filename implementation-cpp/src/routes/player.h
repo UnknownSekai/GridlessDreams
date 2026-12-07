@@ -5,4 +5,4 @@ namespace routes {
 
 void register_player(httplib::Server& svr);
 
-}  // namespace routes
+}

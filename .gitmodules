@@ -1,3 +1,6 @@
 [submodule "implementation-python"]
 	path = implementation-python
 	url = https://github.com/UnknownSekai/server-of-dreams
+[submodule "utsk-mod-framework"]
+	path = utsk-mod-framework
+	url = https://github.com/UnknownSekai/utsk-mod-framework

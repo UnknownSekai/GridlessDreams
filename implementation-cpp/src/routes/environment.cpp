@@ -8,8 +8,6 @@
 #include "../helpers/environment.h"
 #include "../wire.h"
 
-// ports routes/environment.py. the client's first, anonymous call on boot.
-
 namespace routes {
 
 namespace {
@@ -21,14 +19,12 @@ void send(httplib::Response& res, const std::string& body) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-}  // namespace
+}
 
 void register_environment(httplib::Server& svr) {
-    // /api/Environment?applicationVersion=&gameVersion=
     svr.Post("/api/Environment", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<std::string> application_version;
         if (req.has_param("applicationVersion")) application_version = req.get_param_value("applicationVersion");
-        // gameVersion is accepted but unused (mirrors the Python signature)
         std::optional<long long> game_version;
         if (req.has_param("gameVersion")) game_version = std::stoll(req.get_param_value("gameVersion"));
         (void)game_version;
@@ -40,13 +36,11 @@ void register_environment(httplib::Server& svr) {
         send(res, wire::common_response("EnvironmentResult", environment::environment()));
     });
 
-    // /api/Environment/Ping
     svr.Get("/api/Environment/Ping", [](const httplib::Request&, httplib::Response& res) {
-        // update/maintenance check ping -> always healthy on this server
         json result = json::object();
         result["is_success"] = true;
         send(res, wire::common_response("BooleanResult", result));
     });
 }
 
-}  // namespace routes
+}

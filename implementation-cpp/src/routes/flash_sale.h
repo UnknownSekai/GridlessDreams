@@ -5,4 +5,4 @@ namespace routes {
 
 void register_flash_sale(httplib::Server& svr);
 
-}  // namespace routes
+}

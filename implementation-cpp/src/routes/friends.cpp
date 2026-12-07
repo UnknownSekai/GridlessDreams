@@ -10,8 +10,6 @@
 #include "../helpers/user_data.h"
 #include "../wire.h"
 
-// ports routes/friends.py
-
 namespace routes {
 
 namespace {
@@ -23,7 +21,6 @@ void send(httplib::Response& res, const std::string& body) {
     for (const auto& h : headers::response_headers()) res.set_header(h.first, h.second);
 }
 
-// Optional[str] query param -> std::optional<std::string>
 std::optional<std::string> param(const httplib::Request& req, const char* name) {
     if (req.has_param(name)) return req.get_param_value(name);
     return std::nullopt;
@@ -35,10 +32,9 @@ json boolean_result(bool is_success) {
     return r;
 }
 
-}  // namespace
+}
 
 void register_friends(httplib::Server& svr) {
-    // /api/Friends/AcceptRequest?fromUserId=
     svr.Post("/api/Friends/AcceptRequest", [](const httplib::Request& req, httplib::Response& res) {
         long long status = friends::accept_request(user_data::current_user_id(req),
                                                    param(req, "fromUserId"));
@@ -47,7 +43,6 @@ void register_friends(httplib::Server& svr) {
         send(res, wire::common_response("FriendAcceptResult", result));
     });
 
-    // /api/Friends/BlockUser?targetUserId=
     svr.Post("/api/Friends/BlockUser", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         if (user_id.has_value()) {
@@ -59,55 +54,48 @@ void register_friends(httplib::Server& svr) {
         send(res, wire::common_response("BooleanResult", boolean_result(true)));
     });
 
-    // /api/Friends/BlockUsers
     svr.Get("/api/Friends/BlockUsers", [](const httplib::Request& req, httplib::Response& res) {
         send(res, wire::common_response("BlockListResult",
                                         friends::block_list_result(user_data::current_user_id(req))));
     });
 
-    // /api/Friends/CancelRequest?targetUserId=
     svr.Post("/api/Friends/CancelRequest", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         if (user_id.has_value()) {
             std::optional<long long> target = friends::resolve_user_id(param(req, "targetUserId"));
             if (target.has_value()) {
-                db::execute(db::friends::remove_request(*user_id, *target));  // my outgoing request
+                db::execute(db::friends::remove_request(*user_id, *target));
             }
         }
         send(res, wire::common_response("BooleanResult", boolean_result(true)));
     });
 
-    // /api/Friends/DenyRequest?fromUserId=
     svr.Post("/api/Friends/DenyRequest", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         if (user_id.has_value()) {
             std::optional<long long> from_id = friends::resolve_user_id(param(req, "fromUserId"));
             if (from_id.has_value()) {
-                db::execute(db::friends::remove_request(*from_id, *user_id));  // their incoming request
+                db::execute(db::friends::remove_request(*from_id, *user_id));
             }
         }
         send(res, wire::common_response("BooleanResult", boolean_result(true)));
     });
 
-    // /api/Friends
     svr.Get("/api/Friends", [](const httplib::Request& req, httplib::Response& res) {
         send(res, wire::common_response("FriendListResult",
                                         friends::list_result(user_data::current_user_id(req), "friends")));
     });
 
-    // /api/ReceivedRequest
     svr.Post("/api/ReceivedRequest", [](const httplib::Request& req, httplib::Response& res) {
         send(res, wire::common_response("FriendListResult",
                                         friends::list_result(user_data::current_user_id(req), "received")));
     });
 
-    // /api/SendingRequest
     svr.Get("/api/SendingRequest", [](const httplib::Request& req, httplib::Response& res) {
         send(res, wire::common_response("FriendListResult",
                                         friends::list_result(user_data::current_user_id(req), "sending")));
     });
 
-    // /api/Friends/RemoveBlockUser?targetUserId=
     svr.Post("/api/Friends/RemoveBlockUser", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         if (user_id.has_value()) {
@@ -119,10 +107,9 @@ void register_friends(httplib::Server& svr) {
         send(res, wire::common_response("BooleanResult", boolean_result(true)));
     });
 
-    // /api/Friends/RemoveFriend?targetUserId=
     svr.Post("/api/Friends/RemoveFriend", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
-        if (user_id.has_value()) {  // friendship is two rows, drop both
+        if (user_id.has_value()) {
             std::optional<long long> target = friends::resolve_user_id(param(req, "targetUserId"));
             if (target.has_value()) {
                 db::execute(db::friends::remove_friend(*user_id, *target));
@@ -132,14 +119,12 @@ void register_friends(httplib::Server& svr) {
         send(res, wire::common_response("BooleanResult", boolean_result(true)));
     });
 
-    // /api/Friends/Search?targetUserId=
     svr.Post("/api/Friends/Search", [](const httplib::Request& req, httplib::Response& res) {
         send(res, wire::common_response("FriendSearchResult",
                                         friends::search(user_data::current_user_id(req),
                                                         param(req, "targetUserId"))));
     });
 
-    // /api/Friends/SendRequest?targetUserId=
     svr.Post("/api/Friends/SendRequest", [](const httplib::Request& req, httplib::Response& res) {
         long long status = friends::send_request(user_data::current_user_id(req),
                                                  param(req, "targetUserId"));
@@ -148,7 +133,6 @@ void register_friends(httplib::Server& svr) {
         send(res, wire::common_response("FriendRequestResult", result));
     });
 
-    // /api/Friends/SetFavorite
     svr.Post("/api/Friends/SetFavorite", [](const httplib::Request& req, httplib::Response& res) {
         std::optional<long long> user_id = user_data::current_user_id(req);
         json payload = wire::read_request(req.body, "FriendFavoritePayload");
@@ -166,4 +150,4 @@ void register_friends(httplib::Server& svr) {
     });
 }
 
-}  // namespace routes
+}

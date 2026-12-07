@@ -11,20 +11,19 @@ namespace {
 
 constexpr long long _MICRO = 1'000'000;
 constexpr long long _DAY = 86400 * _MICRO;
-constexpr long long _JST = 9 * 3600 * _MICRO;   // JST = UTC+9, no DST
+constexpr long long _JST = 9 * 3600 * _MICRO;
 constexpr long long _FIVE_AM = 5 * 3600 * _MICRO;
 
-// usage counters reset to zero at 05:00 JST
 constexpr const char* _USAGE_FIELDS[] = {
     "autoPlayTimes", "dailyLessonTimes", "musicCourseFreeChallengeTimes"};
 
-}  // namespace
+}
 
 long long most_recent_reset(long long now_micros) {
-    long long wall = now_micros + _JST;              // wall-clock micros in JST
-    long long boundary = (wall / _DAY) * _DAY + _FIVE_AM;  // 05:00 JST that day
-    if (wall < boundary) boundary -= _DAY;         // before 05:00 -> previous day
-    return boundary - _JST;                        // back to epoch micros
+    long long wall = now_micros + _JST;
+    long long boundary = (wall / _DAY) * _DAY + _FIVE_AM;
+    if (wall < boundary) boundary -= _DAY;
+    return boundary - _JST;
 }
 
 void refresh_daily_limits(std::optional<long long> user_id) {
@@ -37,10 +36,10 @@ void refresh_daily_limits(std::optional<long long> user_id) {
         if (it != row->end() && !it->is_null()) last_refreshed = it->get<long long>();
     }
     if (!row || last_refreshed >= most_recent_reset(now)) return;
-    wire::json data = wire::json::parse(row->dump());  // row.model_dump()
+    wire::json data = wire::json::parse(row->dump());
     for (const char* field : _USAGE_FIELDS) data[field] = 0;
     data["lastRefreshedAt"] = now;
     db::execute(db::user::update_daily_limit(*user_id, data));
 }
 
-}  // namespace daily
+}

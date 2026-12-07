@@ -10,7 +10,6 @@
 namespace effects {
 namespace {
 
-// array field or empty if absent/null (python `x or []`)
 const json& opt_array(const json& obj, const char* key) {
     static const json kEmpty = json::array();
     auto it = obj.find(key);
@@ -30,7 +29,6 @@ double jdouble(const json& obj, const char* key, double def) {
     return it->get<double>();
 }
 
-// lazy master indexes keyed by id_ (built once; master_data::load() runs at startup)
 const json* em_of(long long id) {
     static const std::unordered_map<long long, const json*> idx = [] {
         std::unordered_map<long long, const json*> m;
@@ -71,7 +69,6 @@ const json* lsm_of(long long id) {
     return it == idx.end() ? nullptr : it->second;
 }
 
-// pick the detail at the highest level <= source level (fallback: first detail)
 double detail_value(const json& em, long long level) {
     const json& details = opt_array(em, "details");
     const json* best = nullptr;
@@ -99,8 +96,6 @@ bool in_set(const json& arr, const json& val) {
     return false;
 }
 
-// EffectConditions -> the party-composition set it checks. NeighborPosition(7) and
-// CharacterBaseGroup(8) need per-position/group data and are left un-gated (allowed).
 const char* cond_key(long long cond) {
     switch (cond) {
         case 1: return "char_bases";
@@ -136,7 +131,7 @@ bool conditions_met(const json& em, const std::optional<json>& comp) {
     const json& c = *comp;
     for (const json& cond : opt_array(em, "conditions")) {
         const char* key = cond_key(jint(cond, "condition", enums::EffectConditions::CharacterBase));
-        if (key == nullptr) continue;  // NeighborPosition / CharacterBaseGroup -> allow
+        if (key == nullptr) continue;
         auto vit = cond.find("value");
         json cval = (vit != cond.end()) ? *vit : json(nullptr);
         if (!in_set(c.at(key), cval)) return false;
@@ -199,7 +194,6 @@ const std::vector<const json*>& circle_by_company(long long company) {
     return it == idx.end() ? kEmpty : it->second;
 }
 
-// EffectConditions (1..5) -> the actor attribute that must equal the condition value
 const char* actor_cond_key(long long cond) {
     switch (cond) {
         case 1: return "character_base_master_id";
@@ -211,8 +205,6 @@ const char* actor_cond_key(long long cond) {
     }
 }
 
-// a LeaderSense detail applies when it has no conditions, or when any one condition has all of its
-// listed categories on the member (a condition listing no category always matches)
 bool leader_condition_met(const json& detail, const std::set<long long>& member_cats) {
     const json& conds = opt_array(detail, "conditions");
     if (conds.empty()) return true;
@@ -254,11 +246,10 @@ std::optional<long long> decrease_light_type(long long t) {
     }
 }
 
-constexpr long long kBaseMaxPrincipal = 1000;  // base (= TutorialMaxPrincipal), raised by PrincipalGaugeLimitUp
+constexpr long long kBaseMaxPrincipal = 1000;
 constexpr long long kStatusPercentLimit = 20000;
 constexpr long long kPerformancePercentLimit = 20000;
 
-// source priority order for applying caps and rounding
 constexpr long long SOURCE_PRIORITY[] = {
     enums::EffectSourceTypes::Album,     enums::EffectSourceTypes::Poster,
     enums::EffectSourceTypes::Accessory, enums::EffectSourceTypes::BloomBonus,
@@ -272,7 +263,7 @@ std::tuple<long long, long long, long long> fixed_sums(const std::vector<Applied
             static_cast<long long>(sum_by_type(effects, t2, enums::CalculationTypes::FixedAddition))};
 }
 
-}  // namespace
+}
 
 json party_composition(const std::vector<json>& members) {
     std::set<long long> char_bases, companies, attributes, characters, sense_types, posters;
@@ -349,8 +340,6 @@ std::vector<AppliedEffect> collect_slot_effects(const std::optional<json>& sense
         }
     }
     if (poster.has_value()) {
-        // poster abilities unlocked at the poster's level and enabled by the slot's
-        // BonusAbilityEnableFlags (bit frame_number-1). bonus_flags==0 -> all enabled.
         long long p_lvl = jint(*poster, "level", 0) + jint(*poster, "breakthroughPhase", 0);
         for (const json* pa : poster_abilities(jint(*poster, "posterMasterId", 0))) {
             if (jint(*pa, "type", enums::PosterEffectTypes::Leader) == enums::PosterEffectTypes::Leader &&
@@ -446,7 +435,6 @@ std::vector<AppliedEffect> circle_effects(long long company,
     for (const json* cd : circle_by_company(company)) {
         if (jint(*cd, "level", 0) <= level) {
             const json* em = em_of(jint(*cd, "effect_master_id", 0));
-            // no dedicated EffectSourceTypes for circle support; capped as Other
             if (em != nullptr) out.push_back({*em, jint(*cd, "level", 0), enums::EffectSourceTypes::Other});
         }
     }
@@ -517,7 +505,7 @@ long long max_principal(const std::vector<AppliedEffect>& effects) {
         long long calc = jint(e.master, "calculation_type", enums::CalculationTypes::PercentageAddition);
         if (calc == enums::CalculationTypes::FixedAddition)
             flat += v;
-        else if (calc == enums::CalculationTypes::PercentageAddition)  // /10000
+        else if (calc == enums::CalculationTypes::PercentageAddition)
             pct += v;
     }
     return static_cast<long long>(kBaseMaxPrincipal * (1 + pct / 10000) + flat);
@@ -646,7 +634,6 @@ std::vector<json> start_effects(const std::vector<AppliedEffect>& effects, long 
             continue;
         order += 1;
         double value = detail_value(e.master, e.level);
-        // range Self -> this actor; All -> every actor (target_actor_id=None)
         json target = (jint(e.master, "range", enums::EffectTargetRanges::None_) == enums::EffectTargetRanges::Self)
                           ? json(actor_id)
                           : json(nullptr);
@@ -664,4 +651,4 @@ std::vector<json> start_effects(const std::vector<AppliedEffect>& effects, long 
     return result;
 }
 
-}  // namespace effects
+}

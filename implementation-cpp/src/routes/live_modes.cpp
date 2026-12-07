@@ -27,21 +27,14 @@
 #include "../helpers/progression.h"
 #include "../helpers/score.h"
 
-// ports routes/live_modes.py: master-driven Anthology/audition progression + lesson &
-// music-course lives. these wrap the routes/lives.py Start/Finish/Retire handlers (run
-// inside this request's transaction, via the shared global db) and layer progression on
-// top, so the base live logic stays untouched. install_live_modes() prepends them.
-
 namespace routes {
 
 namespace {
 
-using json = wire::json;               // ordered_json: master rows, payloads, wire values
+using json = wire::json;
 using db::user::create_active_live;
 using db::user::delete_active_lives;
 
-// ---- private-member access: prepend handlers to httplib's post_handlers_ ----
-// post_handlers_ is private; an explicit template instantiation ignores access control
 using HandlersVec =
     std::vector<std::pair<std::unique_ptr<httplib::detail::MatcherBase>, httplib::Server::Handler>>;
 
@@ -67,7 +60,6 @@ struct PostHandlersTag {
 };
 template struct AccessRob<PostHandlersTag, &httplib::Server::post_handlers_>;
 
-// ---- json type bridging (db rows are nlohmann::json, wire/master are ordered_json) ----
 json to_oj(const nlohmann::json& v) { return json::parse(v.dump()); }
 nlohmann::json to_nj(const json& v) { return nlohmann::json::parse(v.dump()); }
 
@@ -88,9 +80,6 @@ long long mp_int(const msgpack::object& o) {
     return 0;
 }
 
-// unpack the 5 concatenated packs of a common_response body (parts()). our own
-// responses are not lz4-compressed, so _decompress is a no-op; each handle is
-// self-contained (msgpack copies variable data into its own zone).
 std::vector<msgpack::object_handle> parts(const std::string& body) {
     std::vector<msgpack::object_handle> out;
     size_t off = 0;
@@ -98,7 +87,6 @@ std::vector<msgpack::object_handle> parts(const std::string& body) {
     return out;
 }
 
-// decode a faults pack (array of Fault model arrays) back to field-named jsons
 json decode_faults(const msgpack::object& packed) {
     json out = json::array();
     if (packed.type != msgpack::type::ARRAY) return out;
@@ -107,8 +95,6 @@ json decode_faults(const msgpack::object& packed) {
     return out;
 }
 
-// decode a present pack ([key, valueArray] entries) into [key, name, value] union
-// entries so pipeline::respond re-encodes them byte-identically via to_wire
 json decode_present(const msgpack::object& packed) {
     json out = json::array();
     if (packed.type != msgpack::type::ARRAY) return out;
@@ -123,8 +109,6 @@ json decode_present(const msgpack::object& packed) {
     return out;
 }
 
-// value[0] of a present entry: the entity's key-0 field (its id). mirrors the
-// python (v[0], v[1][0]) dedup key for entities whose pk is not "id_".
 long long present_id0(const std::string& name, const json& value) {
     static const std::vector<std::pair<std::string, std::string>> special = {
         {"ConcertStage", "concert_stage_master_id"},
@@ -137,7 +121,6 @@ long long present_id0(const std::string& name, const json& value) {
     return it != value.end() && it->is_number() ? it->get<long long>() : 0;
 }
 
-// (int(thing_type), thing_id, thing_quantity) triples from a reward-rows list
 json rewards(const json& rows) {
     json out = json::array();
     if (rows.is_array())
@@ -191,9 +174,6 @@ long long rand_live_id() {
     return dist(rng);
 }
 
-// run an upstream base handler inside this request's active transaction (the global db
-// is already in the transaction, so no app-swap BoundApp is needed) and return its
-// decoded 5-pack body
 std::vector<msgpack::object_handle> call_bound(const httplib::Request& req,
                                                void (*fn)(const httplib::Request&,
                                                           httplib::Response&)) {
@@ -202,14 +182,12 @@ std::vector<msgpack::object_handle> call_bound(const httplib::Request& req,
     return parts(upstream.body);
 }
 
-// ---- /api/Lives/Start + /api/Lives/StartConcert ----
 void start(const httplib::Request& req, httplib::Response& res) {
     try {
         json p = pipeline::read_request(req, "StartLivePayload");
         if (p.is_null()) throw game_state::Rejected("Missing payload");
         bool concert = ends_with(req.path, "StartConcert");
         std::string mode = concert ? "concert" : "audition";
-        // ident is 0 (falsy) when the nullable stage field is nil/absent, matching python `if ident`
         long long ident = concert ? p.value("concert_stage_master_id", static_cast<long long>(0))
                                   : p.value("audition_master_id", static_cast<long long>(0));
         const json* m =
@@ -282,7 +260,6 @@ void start(const httplib::Request& req, httplib::Response& res) {
     }
 }
 
-// ---- /api/Lives/StartMultiLive ----
 void start_multi(const httplib::Request& req, httplib::Response& res) {
     try {
         json p = pipeline::read_request(req, "StartMultiLivePayload");
@@ -347,8 +324,7 @@ void apply_progress(game_state::State& s, const std::string& mode, long long ide
     result["audition_master_id"] = ident;
     result["audition_before_phase"] = before;
     result["audition_after_phase"] = std::max(before, achieved);
-    std::vector<json> things;  // (type, id, quantity) triples
-    // the official challenge clear awards the stages in their master order
+    std::vector<json> things;
     long long group = m->at("audition_group_number").get<long long>();
     std::vector<json> targets;
     for (const json& x : master_data::table("AuditionMaster"))
@@ -395,7 +371,6 @@ void apply_progress(game_state::State& s, const std::string& mode, long long ide
             s.insert("AuditionClear", values);
         }
     }
-    // preserve reward entries in official order (including repeated item types)
     std::stable_sort(things.begin(), things.end(),
                      [](const json& a, const json& b) { return a[0].get<long long>() < b[0].get<long long>(); });
     json audition_rewards = json::array();
@@ -408,7 +383,6 @@ void apply_progress(game_state::State& s, const std::string& mode, long long ide
     result["audition_rewards"] = audition_rewards;
 }
 
-// ---- /api/Lives/FinishAndValidate ----
 void finish(const httplib::Request& req, httplib::Response& res) {
     try {
         json p = pipeline::read_request(req, "FinishLivePayload");
@@ -466,7 +440,6 @@ void finish(const httplib::Request& req, httplib::Response& res) {
     }
 }
 
-// ---- /api/Lives/Retire ----
 void retire(const httplib::Request& req, httplib::Response& res) {
     game_state::State s = game_state::transaction(req);
     db::execute(db::ExecutableQuery(
@@ -477,7 +450,6 @@ void retire(const httplib::Request& req, httplib::Response& res) {
     s.commit();
 }
 
-// ---- /api/Lessons/{base}/CreateParty ----
 void create_lesson(const httplib::Request& req, httplib::Response& res, long long base) {
     try {
         game_state::State s = game_state::transaction(req);
@@ -491,14 +463,13 @@ void create_lesson(const httplib::Request& req, httplib::Response& res, long lon
     }
 }
 
-// ---- /api/Lessons/{base}/SetParty ----
 void set_lesson(const httplib::Request& req, httplib::Response& res, long long base) {
     try {
         json p = pipeline::read_request(req, "SetLessonPartyPayload");
         if (p.is_null() || !p.contains("slots") || !p["slots"].is_array() || p["slots"].empty())
             throw game_state::Rejected();
         game_state::State s = game_state::transaction(req);
-        json lrow = progression::lesson_party(s, base);  // ensure + read-snapshot
+        json lrow = progression::lesson_party(s, base);
         nlohmann::json* row = s.one("CharacterLesson", nlohmann::json{{"characterBaseMasterId", base}});
         if (row == nullptr) throw game_state::Rejected();
         std::vector<progression::Slot> slots;
@@ -546,7 +517,6 @@ void set_lesson(const httplib::Request& req, httplib::Response& res, long long b
     }
 }
 
-// ---- /api/Lessons/{base}/SetPartyLeader/{position} ----
 void set_leader(const httplib::Request& req, httplib::Response& res, long long base,
                 long long position) {
     try {
@@ -571,7 +541,6 @@ void set_leader(const httplib::Request& req, httplib::Response& res, long long b
     }
 }
 
-// ---- /api/Lives/StartLesson ----
 void start_lesson(const httplib::Request& req, httplib::Response& res) {
     try {
         json p = pipeline::read_request(req, "StartLessonPayload");
@@ -589,8 +558,6 @@ void start_lesson(const httplib::Request& req, httplib::Response& res) {
             if (sl.second.has_value() && sl.second.value() != 0) any_actor = true;
         if (!any_actor) throw game_state::Rejected("Empty lesson party");
 
-        // a temporary party exists only within this transaction and is removed before return,
-        // so no phantom party or slot ever appears on the account
         long long party_id = 0;
         for (const nlohmann::json& r : s.rows("Party"))
             party_id = std::max(party_id, r.at("id").get<long long>());
@@ -648,7 +615,6 @@ void start_lesson(const httplib::Request& req, httplib::Response& res) {
     }
 }
 
-// ---- /api/Lives/StartMusicCourseLive ----
 void start_course(const httplib::Request& req, httplib::Response& res) {
     try {
         json p = pipeline::read_request(req, "StartLivePayload");
@@ -660,7 +626,6 @@ void start_course(const httplib::Request& req, httplib::Response& res) {
         long long index = std::get<2>(fc);
         const json& d = details[static_cast<size_t>(index)];
         long long gauge = p.value("music_course_gauge_type", static_cast<long long>(0));
-        // d.live_master_id is Optional; a null/absent id never equals the chart (python None != int)
         auto dlmit = d.find("live_master_id");
         bool chart_mismatch = dlmit == d.end() || dlmit->is_null() ||
                               dlmit->get<long long>() != p.value("live_master_id", static_cast<long long>(0));
@@ -686,8 +651,6 @@ void start_course(const httplib::Request& req, httplib::Response& res) {
                     progression::use_daily(s, "musicCourseFreeChallengeTimes");
                     paid = "free";
                 } else {
-                    // required_item_master_id is Optional; keep it null so the lookup misses
-                    // (python s.one(Item, itemMasterId=None)) rather than crash on .get<long long>()
                     nlohmann::json req_item = nlohmann::json(nullptr);
                     auto riit = course.find("required_item_master_id");
                     if (riit != course.end()) req_item = *riit;
@@ -741,12 +704,9 @@ void start_course(const httplib::Request& req, httplib::Response& res) {
     }
 }
 
-}  // namespace
+}
 
 void install_live_modes(httplib::Server& svr) {
-    // register the override handlers, then rotate the just-added entries to the front of
-    // post_handlers_ so they take precedence over the lives/lessons base handlers
-    // (mirrors live_modes.install() prepending its router)
     HandlersVec& handlers = svr.*AccessResult<PostHandlersTag>::ptr;
     size_t before = handlers.size();
 
@@ -775,4 +735,4 @@ void install_live_modes(httplib::Server& svr) {
                 handlers.end());
 }
 
-}  // namespace routes
+}

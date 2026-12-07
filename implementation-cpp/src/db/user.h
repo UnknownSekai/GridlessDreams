@@ -9,14 +9,9 @@
 #include "db.h"
 #include "wire.h"
 
-// query builders for the db.user package (get/create/update/grant/live), merged into one
-// namespace as in Python. each returns an ExecutableQuery/SelectQuery exactly like its source
-// function; Postgres $n placeholders are kept verbatim for the engine to rewrite. dict/model
-// args are wire::json (camelCase DB-row shape); nullable args use std::optional.
 namespace db {
 namespace user {
 
-// get.py
 SelectQuery get_users(long long user_id);
 SelectQuery get_user_profiles(long long user_id);
 SelectQuery get_user_preferences(long long user_id);
@@ -208,7 +203,6 @@ SelectQuery get_buff_item_statuss(long long user_id);
 SelectQuery get_multi_room_basics(long long user_id);
 SelectQuery get_event_camps(long long user_id);
 
-// create.py
 ExecutableQuery update_user_tutorial_status(long long user_id, long long status);
 ExecutableQuery update_user_splash_last_displayed_at(long long user_id, long long ts);
 ExecutableQuery upsert_user(long long user_id, const wire::json& row);
@@ -239,8 +233,6 @@ ExecutableQuery upsert_live(long long user_id, const wire::json& row);
 ExecutableQuery upsert_music(long long user_id, const wire::json& row);
 ExecutableQuery upsert_accessory(long long user_id, const wire::json& row);
 ExecutableQuery upsert_item(long long user_id, const wire::json& row);
-// data-modifying CTEs: SQLite cannot run these as one statement, so they execute via the
-// db::composite_* executors and return the command tag (not a deferred ExecutableQuery)
 std::string increment_item_stock(long long user_id, long long item_master_id, long long delta);
 std::string increment_item_stocks(long long user_id, const std::vector<std::pair<long long, long long>>& items);
 ExecutableQuery add_currency(long long user_id, long long coin = 0, long long free_jewel = 0);
@@ -282,7 +274,7 @@ ExecutableQuery upsert_trophy(long long user_id, const wire::json& row);
 ExecutableQuery upsert_market(long long user_id, const wire::json& row);
 ExecutableQuery upsert_viewed_shop(long long user_id, const wire::json& row);
 ExecutableQuery upsert_game_hint(long long user_id, const wire::json& row);
-std::string mark_game_hint_read(long long user_id, long long page_category);  // data-modifying CTE -> db::composite_*
+std::string mark_game_hint_read(long long user_id, long long page_category);
 ExecutableQuery upsert_user_bonus(long long user_id, const wire::json& row);
 ExecutableQuery upsert_audition_phase_master(long long user_id, const wire::json& row);
 ExecutableQuery upsert_audition_reward_package_master(long long user_id, const wire::json& row);
@@ -408,28 +400,25 @@ ExecutableQuery upsert_buff_item_status(long long user_id, const wire::json& row
 ExecutableQuery upsert_multi_room_basic(long long user_id, const wire::json& row);
 ExecutableQuery upsert_event_camp(long long user_id, const wire::json& row);
 
-// update.py
 ExecutableQuery update_party_slots(long long user_id, const std::vector<wire::json>& slots);
 ExecutableQuery update_party_slot_positions(long long user_id, const std::vector<std::pair<long long, long long>>& positions);
 ExecutableQuery update_party_leader(long long user_id, long long party_id, long long position);
 ExecutableQuery update_party_name(long long user_id, long long party_id, const std::string& name);
 ExecutableQuery update_user_profile_edit(long long user_id, const wire::json& fields);
 ExecutableQuery update_home_display_preference(long long user_id, const wire::json& fields);
-// data-modifying CTEs (DELETE/UPDATE/INSERT inside WITH) have no single-statement SQLite form,
-// so they execute via db::composite_* and return the result (tag / rows), not a deferred query
 std::vector<std::string> set_home_bgm(long long user_id, long long master_id, long long selection_type, std::optional<long long> detail_master_id);
 ExecutableQuery update_character_base_costume(long long user_id, long long character_base_master_id, long long costume_master_id);
 ExecutableQuery update_character_base_portal(long long user_id, long long character_base_master_id, long long portal_character_id, bool display_awakening);
 ExecutableQuery update_accessory_level(long long user_id, long long accessory_id, long long level);
 ExecutableQuery update_poster_released_episode(long long user_id, long long poster_id, long long released_episode);
 ExecutableQuery set_stamp_favorites(long long user_id, long long stamp_id, const wire::json& favorite_ids);
-std::string set_favorite_costumes(long long user_id, long long character_base_master_id, const wire::json& favorite_ids, long long new_id);  // data-modifying CTE -> db::composite_*
+std::string set_favorite_costumes(long long user_id, long long character_base_master_id, const wire::json& favorite_ids, long long new_id);
 ExecutableQuery add_watch_record(long long user_id, const std::string& table, const std::string& column, long long new_id, long long master_id);
 ExecutableQuery update_sp_rate_point(long long user_id, long long sp_rate_id, long long point);
 ExecutableQuery breakthrough_poster(long long user_id, long long poster_id, long long max_phase);
-std::string add_gacha_rolls(long long user_id, long long gacha_master_id, long long delta, long long new_id);  // data-modifying CTE -> db::composite_*
+std::string add_gacha_rolls(long long user_id, long long gacha_master_id, long long delta, long long new_id);
 ExecutableQuery add_gacha_historys(long long user_id, long long card_type, const std::vector<long long>& master_ids, long long created_at);
-std::vector<std::string> set_gacha_selected_things(long long user_id, long long gacha_master_id, const std::vector<long long>& thing_ids);  // DELETE+INSERT -> db::composite_*
+std::vector<std::string> set_gacha_selected_things(long long user_id, long long gacha_master_id, const std::vector<long long>& thing_ids);
 ExecutableQuery update_multi_party(long long user_id, long long party_id);
 ExecutableQuery update_character_level(long long user_id, long long character_id, long long level, long long current_experience);
 ExecutableQuery update_character_awakening(long long user_id, long long character_id, long long phase);
@@ -437,37 +426,33 @@ ExecutableQuery update_character_talent_stage(long long user_id, long long chara
 ExecutableQuery update_character_sense_level(long long user_id, long long character_id, long long level, bool secondary = false);
 ExecutableQuery update_birth_date(long long user_id, std::optional<long long> birth_date);
 SelectQuery adjust_user_stamina_atomic(long long user_id, long long delta, long long max_stamina, long long interval_micros, long long now_micros, bool auto_max_clamp = false);
-std::vector<std::string> replace_market_things(long long user_id, const std::vector<std::tuple<long long, long long, std::optional<long long>>>& frames);  // DELETE+INSERT -> db::composite_*
+std::vector<std::string> replace_market_things(long long user_id, const std::vector<std::tuple<long long, long long, std::optional<long long>>>& frames);
 SelectQuery purchase_market_thing(long long user_id, long long frame_number);
-std::optional<json> roll_over_market(long long user_id, long long now, long long new_id, long long reset_at);  // upd UNION ALL ins RETURNING * -> db::composite_upsert_returning
-std::optional<json> consume_market_refresh(long long user_id, long long now, long long new_id, long long reset_at, long long max_refreshes);  // -> db::composite_upsert_returning
-std::optional<json> consume_exchange_limit(long long user_id, long long exchange_shop_thing_id, long long quantity, long long limit, long long replace_type, std::optional<long long> until, long long now, long long new_id);  // -> db::composite_upsert_returning
-std::optional<json> consume_permanent_market_limit(long long user_id, long long master_id, long long quantity, long long limit);  // -> db::composite_upsert_returning
+std::optional<json> roll_over_market(long long user_id, long long now, long long new_id, long long reset_at);
+std::optional<json> consume_market_refresh(long long user_id, long long now, long long new_id, long long reset_at, long long max_refreshes);
+std::optional<json> consume_exchange_limit(long long user_id, long long exchange_shop_thing_id, long long quantity, long long limit, long long replace_type, std::optional<long long> until, long long now, long long new_id);
+std::optional<json> consume_permanent_market_limit(long long user_id, long long master_id, long long quantity, long long limit);
 SelectQuery release_music_olivier(long long user_id, long long music_master_id, long long purchasable, long long released);
-std::string record_jewel_shop_purchase(long long user_id, long long jewel_shop_item_master_id, long long new_id, std::optional<long long> re_purchase_date);  // data-modifying CTE -> db::composite_*
-std::string touch_viewed_shop(long long user_id, long long category, std::optional<long long> exchange_shop_master_id, long long now, long long new_id);  // data-modifying CTE -> db::composite_*
+std::string record_jewel_shop_purchase(long long user_id, long long jewel_shop_item_master_id, long long new_id, std::optional<long long> re_purchase_date);
+std::string touch_viewed_shop(long long user_id, long long category, std::optional<long long> exchange_shop_master_id, long long now, long long new_id);
 
-// grant.py
 SelectQuery get_character_base(long long user_id, long long base_master_id);
 ExecutableQuery create_character_base(long long user_id, long long row_id, long long base_master_id, std::optional<long long> costume_master_id, long long portal_character_id);
 ExecutableQuery create_character(long long user_id, long long row_id, long long master_id, long long character_base_id, std::optional<long long> secondary_base_id = std::nullopt, long long secondary_sense_level = 0);
 ExecutableQuery create_accessory(long long user_id, long long row_id, long long master_id, const wire::json& effects);
 ExecutableQuery add_stamina(long long user_id, long long amount);
 ExecutableQuery grant_possession(const std::string& table, const std::string& master_col, long long user_id, long long row_id, long long master_id, const wire::json& extra);
-// executes directly (not a builder): the pg data-modifying CTE has no single-statement SQLite
-// form (no unique index on "userId"), so it runs the update-or-insert composite and returns the tag
 std::string grant_collection(const std::string& table, const std::string& array_col, long long user_id, long long master_id);
 SelectQuery get_inboxes_by_ids(long long user_id, const std::vector<long long>& ids);
 ExecutableQuery receive_inbox(long long user_id, long long inbox_id, long long now);
 
-// live.py
 SelectQuery next_live_id();
 ExecutableQuery update_player_rate(long long user_id, double rate);
 ExecutableQuery update_music_releases(long long user_id, const std::vector<std::tuple<long long, bool, long long>>& changes);
 ExecutableQuery delete_active_lives(long long user_id);
-ExecutableQuery create_active_live(long long user_id, long long live_id, long long live_master_id, long long party_id, long long live_setting_master_id = 0, bool stamina_spent = false, bool is_auto_play = false);
+ExecutableQuery create_active_live(long long user_id, long long live_id, long long live_master_id, long long party_id, long long live_setting_master_id = 0, bool stamina_spent = false, bool is_auto_play = false, long long stamina_cost = 0);
 SelectQuery get_active_live(long long user_id);
 ExecutableQuery update_live_result(long long user_id, long long live_master_id, long long times_completed, double achievement_rate, double notation_rate, long long clear_lamp, long long rate_grade);
 
-}  // namespace user
-}  // namespace db
+}
+}

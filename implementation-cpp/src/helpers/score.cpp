@@ -9,7 +9,6 @@ namespace {
 
 const wire::json kEmpty = wire::json::array();
 
-// python `x or []`: null / missing / non-array -> empty array
 const wire::json& as_array(const wire::json& v) { return v.is_array() ? v : kEmpty; }
 
 const wire::json& member(const wire::json& payload, const char* key) {
@@ -20,7 +19,6 @@ const wire::json& member(const wire::json& payload, const char* key) {
     return kEmpty;
 }
 
-// value fields summed into each block type's hash (it's a sum, so order is irrelevant)
 constexpr std::array<const char*, 5> _BASE = {"score", "life", "note_id", "timing_type", "combo"};
 constexpr std::array<const char*, 5> _SENSE = {"score", "life", "time_event_second", "sense_id", "combo"};
 constexpr std::array<const char*, 4> _STAR_ACT = {"score", "life", "time_event_second", "combo"};
@@ -36,7 +34,7 @@ bool _chain_ok(const wire::json& blocks, const std::array<const char*, N>& field
     return true;
 }
 
-}  // namespace
+}
 
 bool verify_score_blocks(const wire::json& payload) {
     return _chain_ok(member(payload, "base_score_blocks"), _BASE) &&
@@ -45,4 +43,4 @@ bool verify_score_blocks(const wire::json& payload) {
            _chain_ok(member(payload, "multi_live_additional_score_blocks"), _MULTI);
 }
 
-}  // namespace score
+}

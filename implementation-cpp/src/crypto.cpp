@@ -1,8 +1,5 @@
 #include "crypto.h"
 
-// tiny-AES-c is vendored as AES-128; the wds keys are 32 bytes (AES-256), so
-// select AES256 before including it. the project build MUST compile aes.c with
-// -DAES256=1 too, or struct AES_ctx sizes mismatch between translation units.
 #define AES256 1
 extern "C" {
 #include "aes.h"
@@ -13,7 +10,6 @@ extern "C" {
 #include <random>
 #include <stdexcept>
 
-// brotli: real header when vendored, else forward-declare its C API.
 #if defined(__has_include)
 #  if __has_include(<brotli/decode.h>)
 #    include <brotli/decode.h>
@@ -119,7 +115,6 @@ Bytes brotli_compress(const Bytes& raw) {
         max_out = raw.size() + raw.size() / 2 + 1024;
     Bytes out(max_out);
     size_t out_size = max_out;
-    // python brotli.compress defaults: quality 11, window 22, generic mode
     int ok = BrotliEncoderCompress(11, 22, BROTLI_MODE_GENERIC, raw.size(),
                                    raw.data(), &out_size, out.data());
     if (!ok)
@@ -128,7 +123,7 @@ Bytes brotli_compress(const Bytes& raw) {
     return out;
 }
 
-}  // namespace
+}
 
 const Bytes crypto::NOTATION_KEY(NOTATION_KEY_S,
                                  NOTATION_KEY_S + sizeof(NOTATION_KEY_S) - 1);
